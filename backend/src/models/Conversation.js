@@ -38,6 +38,36 @@ const ConversationSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isPinned: {
+      type: Boolean,
+      default: false,
+    },
+    pinnedAt: {
+      type: Date,
+      default: null,
+    },
+    isLocked: {
+      type: Boolean,
+      default: false,
+    },
+    lockHash: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    shareToken: {
+      type: String,
+      default: null,
+    },
+    sharedAt: {
+      type: Date,
+      default: null,
+    },
+    projectId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Project',
+      default: null,
+    },
     lastMessageAt: {
       type: Date,
       default: Date.now,
@@ -50,7 +80,13 @@ const ConversationSchema = new mongoose.Schema(
 );
 
 ConversationSchema.index({ userId: 1, isArchived: 1, updatedAt: -1 });
+ConversationSchema.index({ userId: 1, isArchived: 1, isPinned: -1, lastMessageAt: -1, updatedAt: -1 });
 ConversationSchema.index({ userId: 1, updatedAt: -1 });
+ConversationSchema.index({ userId: 1, projectId: 1 });
+ConversationSchema.index(
+  { shareToken: 1 },
+  { unique: true, partialFilterExpression: { shareToken: { $type: 'string' } } }
+);
 
 export const Conversation =
   mongoose.models.Conversation || mongoose.model('Conversation', ConversationSchema);

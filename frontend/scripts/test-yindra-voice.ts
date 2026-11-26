@@ -29,32 +29,56 @@ console.log('PASS: Official monochrome YINDRA logo verified.');
 console.log('\nTest 3: Verifying YINDRA Design System files, tokens, Tailwind v4 dark variant & motion rules...');
 assert.ok(fs.existsSync(path.join(process.cwd(), 'DESIGN_SYSTEM.md')), 'DESIGN_SYSTEM.md must exist');
 const tokensCode = fs.readFileSync(path.join(process.cwd(), 'src/styles/design-tokens.css'), 'utf8');
-for (const tokenHex of [
-  '#212121',
-  '#171717',
-  '#262626',
-  '#303030',
-  '#3A3A3A',
+for (const token of [
+  '--canvas-bg',
+  '--glass-surface',
+  '--glass-surface-elevated',
+  '--glass-border',
+  '--glass-gloss-sheen',
+  '--blur-main',
+  '#F3F1EC',
+  '#141517',
+  '#16171A',
+  '#F5F5F7',
+  '#1D1D1F',
   '#FFFFFF',
-  '#F7F8FA',
-  '#EEF0F3',
-  '#F4F5F7',
-  '#171B1D',
-  '#585F62',
-  '#A4AAF4',
-  '#383DE7',
-  '#7395E6',
   '#D93B43',
 ]) {
-  assert.ok(tokensCode.includes(tokenHex), `Design token palette missing ${tokenHex}`);
+  assert.ok(tokensCode.includes(token), `Liquid Glass design token missing ${token}`);
 }
 
 const cssCode = fs.readFileSync(path.join(process.cwd(), 'src/app/globals.css'), 'utf8');
 assert.ok(cssCode.includes('@custom-variant dark'), 'Tailwind v4 custom dark variant required');
 assert.ok(cssCode.includes('design-tokens.css'), 'globals.css must import centralized design-tokens.css');
 assert.ok(cssCode.includes('prefers-reduced-motion: reduce'), 'Reduced-motion accessibility support required');
+assert.ok(cssCode.includes('yindra-canvas') && cssCode.includes('glass-surface') && cssCode.includes('glass-gloss-pill'), 'Liquid Glass canvas, frosted surface, and glossy pill classes required');
+assert.ok(cssCode.includes('-webkit-backdrop-filter') && cssCode.includes('@supports'), 'Safari prefix and backdrop-filter fallback required');
 assert.ok(cssCode.includes('yindra-fade-up') && cssCode.includes('yindra-dot-pulse'), 'Apple-inspired subtle keyframes required');
-console.log('PASS: Exact dark/light palette tokens, keyframes, dark variant, and reduced-motion verified.');
+
+const glassBarrel = fs.readFileSync(path.join(process.cwd(), 'src/components/glass/index.ts'), 'utf8');
+for (const primitive of [
+  'GlassCard',
+  'GlassButton',
+  'GlassInput',
+  'GlassSearch',
+  'GlassModal',
+  'GlassPopover',
+  'GlassTooltip',
+  'GlassToast',
+  'GlassTabs',
+  'GlassToggle',
+  'GlassLoader',
+]) {
+  assert.ok(glassBarrel.includes(primitive), `Glass barrel missing ${primitive}`);
+}
+
+const sidebarCode = fs.readFileSync(path.join(process.cwd(), 'src/components/chat/ChatSidebar.tsx'), 'utf8');
+const messageCode = fs.readFileSync(path.join(process.cwd(), 'src/components/chat/ChatMessage.tsx'), 'utf8');
+const modelCode = fs.readFileSync(path.join(process.cwd(), 'src/components/chat/ModelSelector.tsx'), 'utf8');
+assert.ok(sidebarCode.includes('GlassSidebar'), 'ChatSidebar must export GlassSidebar');
+assert.ok(messageCode.includes('GlassMessage'), 'ChatMessage must export GlassMessage');
+assert.ok(modelCode.includes('GlassModelSelector'), 'ModelSelector must export GlassModelSelector');
+console.log('PASS: Apple Liquid Glass dark/light palette tokens, backdrop fallbacks, keyframes, reduced-motion, and glass components verified.');
 
 console.log('\nTest 4: Verifying EmptyState programming theme, CodeBlock dual theme, and ChatInput placeholder...');
 const emptyStateCode = fs.readFileSync(path.join(process.cwd(), 'src/components/chat/EmptyState.tsx'), 'utf8');

@@ -9,6 +9,7 @@ import {
 import { revokeAllUserSessions } from '../services/session.service.js';
 import { validateProviderAndModel } from '../services/ai/models.service.js';
 import { hashPassword, validatePasswordStrength, verifyPassword } from '../utils/password.js';
+import { deleteStoredAttachmentFiles } from '../services/attachments/attachmentStorage.service.js';
 import { stripUnsafeMongoKeys } from '../utils/sanitize.js';
 import { serializeUser } from '../utils/serializers.js';
 import { clearSessionCookie } from '../utils/tokens.js';
@@ -151,6 +152,7 @@ export async function deleteAccount(req, res, next) {
     }
 
     await Promise.all([
+      deleteStoredAttachmentFiles({ userId }),
       Message.deleteMany({ userId }),
       Conversation.deleteMany({ userId }),
       Session.deleteMany({ userId }),

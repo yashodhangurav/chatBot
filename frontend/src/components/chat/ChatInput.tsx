@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import NextImage from 'next/image';
-import { Languages, AudioLines, FileCode2, X } from 'lucide-react';
+import { Languages, AudioLines, FileCode2, FileText, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSpeechRecognition, SpeechLanguage } from '@/hooks/useSpeechRecognition';
 import { AiModelInfo, AiProvider } from '@/types/chat';
@@ -22,7 +22,53 @@ const MIN_TEXTAREA_HEIGHT = 64;
 const MAX_TEXTAREA_HEIGHT = 160;
 const TOOLBAR_PADDING_HEIGHT = 48;
 const MAX_ATTACHMENTS = 6;
-const MAX_TEXT_FILE_BYTES = 60 * 1024;
+const MAX_IMAGE_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per image
+const MAX_PDF_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per PDF
+const MAX_TEXT_FILE_BYTES = 512 * 1024; // 512 KB per code/text file
+
+const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+const ALLOWED_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const ALLOWED_TEXT_EXTS = new Set([
+  '.txt',
+  '.md',
+  '.markdown',
+  '.csv',
+  '.tsv',
+  '.json',
+  '.xml',
+  '.yaml',
+  '.yml',
+  '.js',
+  '.jsx',
+  '.ts',
+  '.tsx',
+  '.mjs',
+  '.cjs',
+  '.py',
+  '.java',
+  '.c',
+  '.cpp',
+  '.h',
+  '.cs',
+  '.go',
+  '.rs',
+  '.rb',
+  '.php',
+  '.sql',
+  '.css',
+  '.scss',
+  '.html',
+  '.htm',
+  '.sh',
+  '.zsh',
+  '.log',
+  '.svg',
+]);
+
+function getFileExtension(name: string): string {
+  const idx = name.lastIndexOf('.');
+  return idx >= 0 ? name.slice(idx).toLowerCase() : '';
+}
 
 // ----------------------------------------------------------------------
 // Types
@@ -30,16 +76,15 @@ const MAX_TEXT_FILE_BYTES = 60 * 1024;
 interface AttachmentItem {
   id: string;
   file: File;
-  kind: 'image' | 'code';
+  kind: 'image' | 'code' | 'document';
   url?: string;
-  textContent?: string;
   name: string;
   width?: number;
   height?: number;
 }
 
 interface ChatInputProps {
-  onSendMessage: (content: string) => void;
+  onSendMessage: (content: string, attachments?: File[]) => void;
   isLoading?: boolean;
   onStopGeneration?: () => void;
   disabled?: boolean;
@@ -198,13 +243,17 @@ function AttachmentThumb({
   const [isHovered, setIsHovered] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
 
-  if (attachment.kind === 'code') {
+  if (attachment.kind !== 'image') {
     return (
       <div
         style={{ animationDelay: `${index * 35}ms` }}
         className="yindra-thumb-in group relative h-12 max-w-[160px] shrink-0 flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2.5 pr-6 text-xs text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
       >
-        <FileCode2 className="w-3.5 h-3.5 text-[var(--accent-primary)] flex-shrink-0" />
+        {attachment.kind === 'code' ? (
+          <FileCode2 className="w-3.5 h-3.5 text-[var(--accent-primary)] flex-shrink-0" />
+        ) : (
+          <FileText className="w-3.5 h-3.5 text-[var(--accent-primary)] flex-shrink-0" />
+        )}
         <span className="truncate font-mono text-[11px]">{attachment.name}</span>
         <button
           type="button"
@@ -353,12 +402,12 @@ function AttachmentGalleryModal({
     isOpen && targetRect
       ? targetRect
       : {
-          top: originRect.top,
-          left: originRect.left,
-          width: originRect.width,
-          height: originRect.height,
-          radius: 12,
-        };
+        top: originRect.top,
+        left: originRect.left,
+        width: originRect.width,
+        height: originRect.height,
+        radius: 12,
+      };
 
   const animEasing = isClosing ? 'ease-out' : 'cubic-bezier(0.175, 0.885, 0.32, 1.275)';
   const animDur = isClosing ? '0.3s' : '0.45s';
@@ -395,7 +444,7 @@ function AttachmentGalleryModal({
             fill
             unoptimized
             sizes="90vw"
-            className="object-cover"
+            className="object-contain"
             draggable={false}
           />
         )}
@@ -489,7 +538,7 @@ export function ChatInput({
       streamRef.current = null;
     }
     if (audioContextRef.current) {
-      void audioContextRef.current.close().catch(() => {});
+      void audioContextRef.current.close().catch(() => { });
       audioContextRef.current = null;
     }
     setAudioData(new Array(5).fill(0));
@@ -678,6 +727,13 @@ export function ChatInput({
     onChangeSpeechLanguage?.(nextLang);
   }, [language, setLanguage, onChangeSpeechLanguage]);
 
+  const activeModelMeta =
+    models.find((m) => m.provider === selectedProvider && m.model === selectedModel) ||
+    models.find((m) => m.provider === selectedProvider);
+  const selectedModelSupportsVision = activeModelMeta?.capabilities
+    ? activeModelMeta.capabilities.supportsVision
+    : !(selectedProvider === 'groq' || /^g[ae]mma3:1b/i.test(selectedModel));
+
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (isLoading) return;
@@ -686,26 +742,30 @@ export function ChatInput({
       stopVisualizerAudio();
     }
 
-    const parts: string[] = [];
-    if (content.trim()) {
-      parts.push(content.trim());
+    const hasImageAttachment = attachments.some((item) => item.kind === 'image');
+    if (hasImageAttachment && !selectedModelSupportsVision) {
+      setAttachmentNotice(
+        'This model does not support image analysis. Please select a vision-capable model.'
+      );
+      return;
     }
 
-    for (const item of attachments) {
-      if (item.kind === 'code' && item.textContent) {
-        const ext = item.name.includes('.') ? item.name.split('.').pop() || 'text' : 'text';
-        parts.push(`File \`${item.name}\`:\n\`\`\`${ext}\n${item.textContent}\n\`\`\``);
-      } else if (item.kind === 'image') {
-        parts.push(`[Attached image: ${item.name}]`);
-      }
-    }
+    const trimmedPrompt = content.trim();
+    if (!trimmedPrompt && attachments.length === 0) return;
+    if (disabled) return;
 
-    const composed = parts.join('\n\n').trim();
-    if (!composed || disabled) return;
+    const composed =
+      trimmedPrompt ||
+      (hasImageAttachment
+        ? 'Please analyze the attached image(s).'
+        : 'Please analyze the attached file(s).');
+
+    const filesToSend = attachments.map((item) => item.file);
 
     setIsSmoothResize(false);
-    onSendMessage(composed);
+    onSendMessage(composed, filesToSend.length > 0 ? filesToSend : undefined);
     setContent('');
+    setAttachmentNotice(null);
     preSpeechContentRef.current = '';
     attachments.forEach((a) => {
       if (a.url) URL.revokeObjectURL(a.url);
@@ -755,6 +815,13 @@ export function ChatInput({
     if (files.length === 0) return;
 
     const room = Math.max(0, MAX_ATTACHMENTS - attachments.length);
+    if (room === 0) {
+      setAttachmentNotice(`You can attach up to ${MAX_ATTACHMENTS} files per message.`);
+      return;
+    }
+    if (files.length > room) {
+      setAttachmentNotice(`Only the first ${room} file(s) were added (max ${MAX_ATTACHMENTS} per message).`);
+    }
     const accepted = files.slice(0, room);
 
     if (!expanded) {
@@ -766,33 +833,85 @@ export function ChatInput({
 
     for (const file of accepted) {
       const id = `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`;
-      if (file.type.startsWith('image/')) {
-        const url = URL.createObjectURL(file);
-        const img = new window.Image();
-        img.onload = () => {
-          setAttachments((prev) => [
-            ...prev,
-            { id, file, kind: 'image', url, name: file.name, width: img.naturalWidth, height: img.naturalHeight },
-          ]);
-        };
-        img.onerror = () => {
-          setAttachments((prev) => [
-            ...prev,
-            { id, file, kind: 'image', url, name: file.name, width: 800, height: 600 },
-          ]);
-        };
-        img.src = url;
-      } else {
-        if (file.size > MAX_TEXT_FILE_BYTES) {
-          setAttachmentNotice(`"${file.name}" exceeds 60 KB text limit.`);
+      const ext = getFileExtension(file.name);
+      const mime = (file.type || '').toLowerCase();
+
+      if (file.size <= 0) {
+        setAttachmentNotice(`"${file.name}" is empty. Please upload a valid non-empty file.`);
+        continue;
+      }
+
+      const isAllowedImage =
+        (mime !== '' && ALLOWED_IMAGE_MIMES.has(mime)) ||
+        (mime === '' && ALLOWED_IMAGE_EXTS.has(ext));
+      const isAnyRasterImageAttempt =
+        (mime.startsWith('image/') && mime !== 'image/svg+xml') ||
+        ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.heic', '.tiff'].includes(ext);
+
+      if (isAnyRasterImageAttempt && !ALLOWED_IMAGE_EXTS.has(ext) && !ALLOWED_IMAGE_MIMES.has(mime)) {
+        setAttachmentNotice('Please upload a valid PNG, JPG, JPEG or WEBP image.');
+        continue;
+      }
+
+      if (isAllowedImage || (isAnyRasterImageAttempt && ALLOWED_IMAGE_EXTS.has(ext))) {
+        if (file.size > MAX_IMAGE_FILE_BYTES) {
+          setAttachmentNotice(`Image "${file.name}" exceeds the 10 MB size limit.`);
           continue;
         }
-        try {
-          const textContent = await file.text();
-          setAttachments((prev) => [...prev, { id, file, kind: 'code', name: file.name, textContent }]);
-        } catch {
-          setAttachmentNotice(`Unable to read "${file.name}".`);
+        const url = URL.createObjectURL(file);
+        await new Promise<void>((resolve) => {
+          const img = new window.Image();
+          img.onload = () => {
+            setAttachments((prev) => [
+              ...prev,
+              {
+                id,
+                file,
+                kind: 'image',
+                url,
+                name: file.name,
+                width: img.naturalWidth || 800,
+                height: img.naturalHeight || 600,
+              },
+            ]);
+            if (!selectedModelSupportsVision) {
+              setAttachmentNotice(
+                'This model does not support image analysis. Please select a vision-capable model.'
+              );
+            }
+            resolve();
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            setAttachmentNotice('Please upload a valid PNG, JPG, JPEG or WEBP image.');
+            resolve();
+          };
+          img.src = url;
+        });
+      } else if (ext === '.pdf' || mime === 'application/pdf') {
+        if (file.size > MAX_PDF_FILE_BYTES) {
+          setAttachmentNotice(`PDF "${file.name}" exceeds the 10 MB limit.`);
+          continue;
         }
+        setAttachments((prev) => [...prev, { id, file, kind: 'document', name: file.name }]);
+      } else if (
+        ALLOWED_TEXT_EXTS.has(ext) ||
+        mime.startsWith('text/') ||
+        mime === 'application/json' ||
+        mime === 'application/xml'
+      ) {
+        if (file.size > MAX_TEXT_FILE_BYTES) {
+          setAttachmentNotice(`"${file.name}" exceeds the 512 KB text file limit.`);
+          continue;
+        }
+        const kind: 'code' | 'document' = ['.txt', '.md', '.markdown', '.csv', '.tsv', '.log'].includes(ext)
+          ? 'document'
+          : 'code';
+        setAttachments((prev) => [...prev, { id, file, kind, name: file.name }]);
+      } else {
+        setAttachmentNotice(
+          `Unsupported file "${file.name}". Please upload PNG, JPG, JPEG or WEBP images, or supported text, code, or PDF files.`
+        );
       }
     }
   };
@@ -884,7 +1003,7 @@ export function ChatInput({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*,.txt,.md,.js,.jsx,.ts,.tsx,.py,.json,.css,.html,.sql,.yaml,.yml,.sh"
+            accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp,.pdf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.sql,.css,.scss,.html,.htm,.sh,.zsh,.log,.svg"
             multiple
             onChange={handleFilesChosen}
             className="hidden"
@@ -916,7 +1035,7 @@ export function ChatInput({
                   ? 'transform 0.15s ease-out, opacity 0.15s ease-out'
                   : 'transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease-out',
               }}
-              className="border border-[var(--border-subtle)] border-b-0 bg-[var(--bg-secondary)] rounded-t-2xl px-2.5 pt-2 pb-1 flex items-start gap-2 overflow-x-auto prompt-scrollbar"
+              className="glass-surface-subtle border-b-0 rounded-t-[20px] px-3 pt-2.5 pb-1.5 flex items-start gap-2 overflow-x-auto prompt-scrollbar"
             >
               {attachments.map((attachment, index) => (
                 <AttachmentThumb
@@ -942,19 +1061,19 @@ export function ChatInput({
               }
             }}
             style={{
-              borderRadius: 24,
+              borderRadius: 26,
               height: expanded ? containerHeight : COLLAPSED_HEIGHT,
               transition: isSmoothResize ? SMOOTH_HEIGHT_TRANSITION : SPRING_TRANSITION,
               overflow: expanded ? 'visible' : 'hidden',
             }}
             className={cn(
-              'relative w-full border z-10 shadow-[var(--shadow-sm)]',
+              'relative w-full z-10 transition-[background-color,box-shadow,border-color] duration-200',
               expanded
-                ? 'bg-[var(--bg-elevated)] cursor-text'
-                : 'bg-[var(--bg-input)] hover:bg-[var(--bg-elevated)] cursor-default',
+                ? 'glass-surface-elevated cursor-text'
+                : 'glass-surface hover:bg-[var(--glass-surface-elevated)] cursor-default',
               isListening
-                ? 'border-[var(--accent-primary)] shadow-[var(--focus-ring)]'
-                : 'border-[var(--border-subtle)] focus-within:border-[var(--accent-blue)] focus-within:shadow-[var(--focus-ring)] hover:border-[var(--border-strong)]'
+                ? 'ring-2 ring-[var(--accent-primary)]/30 shadow-[var(--focus-ring)]'
+                : 'focus-within:shadow-[var(--focus-ring)]'
             )}
           >
             {/* Expanded Multiline Prompt Textarea */}
@@ -973,10 +1092,10 @@ export function ChatInput({
                     ? 'YINDRA Agent is working...'
                     : 'YINDRA is generating a response...'
                   : isListening
-                  ? `Listening in ${language === 'en-IN' ? 'English' : 'Hindi'}... speak now`
-                  : chatMode === 'agent'
-                  ? 'Give YINDRA an engineering task (inspect code, edit files, run checks)...'
-                  : 'Ask YINDRA anything about programming...'
+                    ? `Listening in ${language === 'en-IN' ? 'English' : 'Hindi'}... speak now`
+                    : chatMode === 'agent'
+                      ? 'Give YINDRA an engineering task (inspect code, edit files, run checks)...'
+                      : 'Ask YINDRA anything about programming...'
               }
               aria-label="Prompt"
               disabled={isInputDisabled}
@@ -999,11 +1118,11 @@ export function ChatInput({
             <div
               ref={topFadeRef}
               style={{ opacity: 0 }}
-              className="absolute left-4 right-12 top-0 z-[2] h-7 rounded-tl-3xl bg-gradient-to-b from-[var(--bg-elevated)] via-[var(--bg-elevated)]/85 to-transparent pointer-events-none"
+              className="absolute left-4 right-12 top-0 z-[2] h-7 rounded-tl-3xl bg-gradient-to-b from-[var(--glass-fallback)]/70 via-[var(--glass-fallback)]/30 to-transparent pointer-events-none"
             />
             <div
               ref={bottomFadeRef}
-              className="absolute left-4 right-12 z-[2] h-7 bg-gradient-to-t from-[var(--bg-elevated)] via-[var(--bg-elevated)]/85 to-transparent pointer-events-none"
+              className="absolute left-4 right-12 z-[2] h-7 bg-gradient-to-t from-[var(--glass-fallback)]/70 via-[var(--glass-fallback)]/30 to-transparent pointer-events-none"
               style={{
                 opacity: 0,
                 top: `${textareaHeight - 28}px`,
@@ -1064,8 +1183,8 @@ export function ChatInput({
                     className={cn(
                       'yindra-press yindra-focus group flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-all duration-200 cursor-pointer flex-shrink-0 disabled:opacity-50',
                       chatMode === 'agent'
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)] dark:text-[var(--accent-lavender)]'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                        ? 'bg-[var(--glass-active)] border border-[var(--glass-border)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--glass-hover)] hover:text-[var(--text-primary)]'
                     )}
                   >
                     <ModeBarsIcon mode={chatMode} />
@@ -1099,13 +1218,11 @@ export function ChatInput({
                     handleToggleLanguage();
                   }}
                   disabled={isInputDisabled}
-                  aria-label={`Current speech recognition language is ${
-                    language === 'en-IN' ? 'English (India)' : 'Hindi (India)'
-                  }. Click to switch.`}
-                  title={`Speech language: ${
-                    language === 'en-IN' ? 'English (India)' : 'Hindi (India)'
-                  }. Click to switch.`}
-                  className="yindra-press yindra-focus flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-mono font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-40"
+                  aria-label={`Current speech recognition language is ${language === 'en-IN' ? 'English (India)' : 'Hindi (India)'
+                    }. Click to switch.`}
+                  title={`Speech language: ${language === 'en-IN' ? 'English (India)' : 'Hindi (India)'
+                    }. Click to switch.`}
+                  className="yindra-press yindra-focus flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-mono font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-hover)] cursor-pointer disabled:opacity-40"
                 >
                   <Languages className="w-3.5 h-3.5" />
                   <span>{language === 'en-IN' ? 'EN' : 'HI'}</span>
@@ -1122,7 +1239,7 @@ export function ChatInput({
                     disabled={isInputDisabled}
                     aria-label="Enter Voice Mode"
                     title="Open Voice Mode"
-                    className="yindra-press yindra-focus flex size-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-40"
+                    className="yindra-press yindra-focus flex size-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-hover)] cursor-pointer disabled:opacity-40"
                   >
                     <AudioLines className="w-3.5 h-3.5" />
                   </button>
@@ -1135,7 +1252,7 @@ export function ChatInput({
                   disabled={isInputDisabled || attachments.length >= MAX_ATTACHMENTS}
                   aria-label="Attach code files or images"
                   title="Attach files or images"
-                  className="yindra-press yindra-focus flex size-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                  className="yindra-press yindra-focus flex size-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-hover)] cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
                 >
                   <PlusIcon />
                 </button>
@@ -1172,32 +1289,32 @@ export function ChatInput({
                 showArrow
                   ? 'Send message'
                   : showStop
-                  ? isLoading
-                    ? 'Stop generating'
-                    : 'Stop recording'
-                  : isSupported
-                  ? `Start voice input (${language === 'en-IN' ? 'English - India' : 'Hindi - India'})`
-                  : 'Voice input not supported in this browser'
+                    ? isLoading
+                      ? 'Stop generating'
+                      : 'Stop recording'
+                    : isSupported
+                      ? `Start voice input (${language === 'en-IN' ? 'English - India' : 'Hindi - India'})`
+                      : 'Voice input not supported in this browser'
               }
               title={
                 showArrow
                   ? 'Send message'
                   : showStop
-                  ? isLoading
-                    ? 'Stop generating'
-                    : 'Stop recording'
-                  : isSupported
-                  ? `Voice input (${language === 'en-IN' ? 'English - India' : 'Hindi - India'})`
-                  : 'Voice input not supported in this browser'
+                    ? isLoading
+                      ? 'Stop generating'
+                      : 'Stop recording'
+                    : isSupported
+                      ? `Voice input (${language === 'en-IN' ? 'English - India' : 'Hindi - India'})`
+                      : 'Voice input not supported in this browser'
               }
               style={{ borderRadius: 9999 }}
               className={cn(
                 'yindra-focus absolute right-2 bottom-2 z-[10] flex h-8 w-8 items-center justify-center transition-all duration-300 outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
                 showArrow
-                  ? 'bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-primary-hover)] shadow-[var(--shadow-xs)]'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)] shadow-[var(--shadow-xs)]'
                   : showStop
-                  ? 'bg-[var(--text-primary)] text-[var(--bg-primary)] hover:opacity-85'
-                  : 'bg-[var(--bg-secondary)] text-[var(--text-primary)] hover:bg-[var(--bg-active)] border border-[var(--border-subtle)]'
+                    ? 'bg-[var(--text-primary)] text-[var(--accent-contrast)] hover:opacity-85 shadow-[var(--shadow-xs)]'
+                    : 'bg-[var(--glass-surface-subtle)] text-[var(--text-primary)] hover:bg-[var(--glass-hover)] border border-[var(--glass-border)] shadow-[var(--shadow-xs)]'
               )}
             >
               <span className="relative flex h-full w-full items-center justify-center">
@@ -1253,3 +1370,5 @@ export function ChatInput({
     </>
   );
 }
+
+export { ChatInput as GlassComposer };

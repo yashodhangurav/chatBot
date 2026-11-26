@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { Loader2, Mail, ArrowLeft } from 'lucide-react';
 import { AuthCardShell } from '@/components/auth/AuthCardShell';
-import { Button } from '@/components/ui/button';
+import { GlassButton, GlassInput, GlassToast } from '@/components/glass';
 import { apiAuth, ApiClientError } from '@/lib/api/client';
 
 export default function ForgotPasswordPage() {
@@ -49,7 +49,7 @@ export default function ForgotPasswordPage() {
       footer={
         <Link
           href="/login"
-          className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] dark:hover:text-[var(--accent-lavender)]"
+          className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] hover:opacity-75"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           Back to sign in
@@ -57,20 +57,8 @@ export default function ForgotPasswordPage() {
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
-          >
-            {error}
-          </div>
-        )}
-
-        {statusMessage && (
-          <div className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] leading-relaxed">
-            {statusMessage}
-          </div>
-        )}
+        {error && <GlassToast tone="danger">{error}</GlassToast>}
+        {statusMessage && <GlassToast tone="success">{statusMessage}</GlassToast>}
 
         <div>
           <label
@@ -79,7 +67,7 @@ export default function ForgotPasswordPage() {
           >
             Email address
           </label>
-          <input
+          <GlassInput
             id="forgot-email"
             type="email"
             autoComplete="email"
@@ -87,28 +75,28 @@ export default function ForgotPasswordPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="developer@example.com"
-            className="yindra-focus w-full h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
           />
         </div>
 
-        <Button
+        <GlassButton
           type="submit"
           variant="primary"
+          size="lg"
           disabled={isSubmitting}
-          className="w-full h-10 text-sm font-medium"
+          className="w-full font-semibold"
         >
           {isSubmitting ? (
             <>
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              Sending instructions...
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Sending instructions...</span>
             </>
           ) : (
             <>
-              <Mail className="w-4 h-4 mr-2" />
-              Send reset link
+              <Mail className="w-4 h-4" />
+              <span>Send reset link</span>
             </>
           )}
-        </Button>
+        </GlassButton>
       </form>
     </AuthCardShell>
   );

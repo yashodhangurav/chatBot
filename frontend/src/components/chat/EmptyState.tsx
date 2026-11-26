@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { YindraLogo } from '@/components/ui/YindraLogo';
+import { GlassCard } from '@/components/glass';
 
 interface EmptyStateProps {
   onSelectPrompt: (prompt: string) => void;
@@ -29,12 +30,12 @@ const SUGGESTION_PROMPTS = [
 export function EmptyState({ onSelectPrompt }: EmptyStateProps) {
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-8 max-w-2xl mx-auto w-full my-auto">
-      <div className="yindra-app-enter flex flex-col items-center text-center mb-7">
-        <div className="mb-3.5 flex items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-2.5 shadow-[var(--shadow-xs)] yindra-surface">
-          <YindraLogo variant="mark" size={38} />
+      <div className="yindra-app-enter flex flex-col items-center text-center mb-8">
+        <div className="mb-4 flex items-center justify-center size-16 rounded-full glass-surface shadow-[var(--shadow-glass-card)]">
+          <YindraLogo variant="mark" size={34} />
         </div>
 
-        <span className="font-mono text-[11px] font-medium tracking-[0.2em] uppercase text-[var(--text-secondary)] mb-1.5">
+        <span className="font-mono text-[11px] font-medium tracking-[0.22em] uppercase text-[var(--text-secondary)] mb-1.5">
           YINDRA
         </span>
 
@@ -43,18 +44,25 @@ export function EmptyState({ onSelectPrompt }: EmptyStateProps) {
         </h2>
       </div>
 
-      <div className="yindra-app-enter grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full">
+      <div className="yindra-app-enter grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
         {SUGGESTION_PROMPTS.map((item) => (
-          <button
+          <GlassCard
             key={item.label}
-            type="button"
-            onClick={() => onSelectPrompt(item.prompt)}
-            className="yindra-press yindra-focus group px-4 py-3 text-left rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] hover:bg-[var(--bg-secondary)] hover:border-[var(--accent-border)] shadow-[var(--shadow-xs)] cursor-pointer"
+            surface="subtle"
+            radius="card"
+            hoverLift
+            className="p-0 overflow-hidden"
           >
-            <span className="block text-xs sm:text-sm font-medium text-[var(--text-primary)]">
-              {item.label}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onSelectPrompt(item.prompt)}
+              className="yindra-press yindra-focus w-full h-full px-4 py-3.5 text-left hover:bg-[var(--glass-hover)] cursor-pointer rounded-[22px]"
+            >
+              <span className="block text-[13px] sm:text-sm font-medium text-[var(--text-primary)]">
+                {item.label}
+              </span>
+            </button>
+          </GlassCard>
         ))}
       </div>
     </div>

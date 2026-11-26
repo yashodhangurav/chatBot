@@ -1,4 +1,10 @@
-import { getConfiguredOllamaBaseUrl, getConfiguredOllamaModel } from './models.service.js';
+import {
+  getConfiguredOllamaBaseUrl,
+  getConfiguredOllamaModel,
+  hasCachedOllamaCapabilities,
+  registerDiscoveredOllamaModels,
+  registerOllamaModelCapabilities,
+} from './models.service.js';
 
 function formatMessagesForOllama(messages, systemInstruction) {
   const formatted = [];
@@ -7,11 +13,57 @@ function formatMessagesForOllama(messages, systemInstruction) {
   }
 
   for (const msg of messages) {
-    if (!msg || typeof msg.content !== 'string' || msg.content.trim() === '') continue;
+    if (!msg) continue;
     const role = msg.role === 'assistant' || msg.role === 'model' ? 'assistant' : 'user';
-    formatted.push({ role, content: msg.content.trim() });
+    const images = Array.isArray(msg.resolvedImages)
+      ? msg.resolvedImages
+          .map((img) => (typeof img?.base64 === 'string' ? img.base64.trim() : ''))
+          .filter(Boolean)
+      : [];
+
+    const rawText = typeof msg.content === 'string' ? msg.content.trim() : '';
+    if (!rawText && images.length === 0) continue;
+
+    const entry = {
+      role,
+      content: rawText || 'Please analyze the attached image(s).',
+    };
+    if (images.length > 0 && role === 'user') {
+      entry.images = images;
+    }
+
+    formatted.push(entry);
   }
   return formatted;
+}
+
+export async function fetchAndCacheOllamaCapabilities(modelNames = []) {
+  const baseUrl = getConfiguredOllamaBaseUrl();
+  const uncached = modelNames
+    .map((m) => String(m || '').trim())
+    .filter((m) => m && !hasCachedOllamaCapabilities(m))
+    .slice(0, 12);
+
+  if (uncached.length === 0) return;
+
+  await Promise.allSettled(
+    uncached.map(async (modelName) => {
+      try {
+        const res = await fetch(`${baseUrl}/api/show`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: modelName }),
+          signal: AbortSignal.timeout(1500),
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        registerOllamaModelCapabilities(modelName, data);
+      } catch {
+        // Non-fatal fallback to static registry
+      }
+    })
+  );
 }
 
 export async function checkOllamaAvailability() {
@@ -28,31 +80,40 @@ export async function checkOllamaAvailability() {
     if (!res.ok) {
       return {
         status: 'offline',
-        message: `Ollama returned status ${res.status}. Run 'ollama serve' locally.`,
+        installedModels: [],
+        message: 'Cannot connect to your local Ollama service.',
       };
     }
 
     const data = await res.json();
     const installedModels = Array.isArray(data?.models) ? data.models : [];
-    const hasExactModel = installedModels.some(
-      (m) => m.name === targetModel || m.model === targetModel
-    );
+    const installedNames = installedModels
+      .map((m) => String(m?.name || m?.model || '').trim())
+      .filter(Boolean);
+
+    registerDiscoveredOllamaModels(installedNames);
+    await fetchAndCacheOllamaCapabilities(installedNames);
+
+    const hasExactModel = installedNames.includes(targetModel);
 
     if (!hasExactModel) {
       return {
         status: 'not_configured',
+        installedModels,
         message: `Ollama is running, but model '${targetModel}' was not found in 'ollama list'.`,
       };
     }
 
     return {
       status: 'available',
+      installedModels,
       message: `Connected to local Ollama (${targetModel})`,
     };
   } catch {
     return {
       status: 'offline',
-      message: `Ollama is offline at ${baseUrl}. Start it with 'ollama serve'.`,
+      installedModels: [],
+      message: 'Cannot connect to your local Ollama service.',
     };
   }
 }
@@ -66,10 +127,18 @@ export async function* streamOllamaResponse(messages, options = {}) {
     throw new Error('No valid user messages provided for Ollama.');
   }
 
+  const totalImages = formattedMessages.reduce(
+    (sum, m) => sum + (Array.isArray(m.images) ? m.images.length : 0),
+    0
+  );
+  if (totalImages > 0) {
+    console.info(`[Ollama] Dispatching multimodal request -> model=${model} messages=${formattedMessages.length} images=${totalImages}`);
+  }
+
   const connectController = new AbortController();
   const connectTimeout = setTimeout(() => {
     connectController.abort(new Error('OLLAMA_TIMEOUT'));
-  }, 20000);
+  }, 120000);
 
   const onUserAbort = () => connectController.abort(new Error('USER_ABORT'));
   if (options.signal) {
@@ -80,12 +149,19 @@ export async function* streamOllamaResponse(messages, options = {}) {
     options.signal.addEventListener('abort', onUserAbort);
   }
 
+  const requestBody = {
+    model,
+    messages: formattedMessages,
+    stream: true,
+    ...(process.env.OLLAMA_THINK === 'true' ? {} : { think: false }),
+  };
+
   let response;
   try {
     response = await fetch(`${baseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages: formattedMessages, stream: true }),
+      body: JSON.stringify(requestBody),
       signal: connectController.signal,
     });
     clearTimeout(connectTimeout);
@@ -97,12 +173,10 @@ export async function* streamOllamaResponse(messages, options = {}) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes('OLLAMA_TIMEOUT') || (err instanceof Error && err.name === 'TimeoutError')) {
       throw new Error(
-        `Connection to Ollama at ${baseUrl} timed out. Ensure Ollama is running ('ollama serve') and '${model}' is loaded.`
+        `Connection to your local Ollama service timed out while processing '${model}'.`
       );
     }
-    throw new Error(
-      `Ollama is not running or unreachable at ${baseUrl}. Start the local server by running 'ollama serve' in your terminal.`
-    );
+    throw new Error('Cannot connect to your local Ollama service.');
   }
 
   if (!response.ok) {

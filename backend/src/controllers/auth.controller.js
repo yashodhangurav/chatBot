@@ -11,6 +11,7 @@ import { stripUnsafeMongoKeys } from '../utils/sanitize.js';
 import { serializeUser } from '../utils/serializers.js';
 import {
   clearSessionCookie,
+  clearUnlockCookie,
   generateSecureToken,
   hashOpaqueToken,
   SESSION_COOKIE_NAME,
@@ -142,6 +143,7 @@ export async function logout(req, res) {
   }
 
   clearSessionCookie(res, req);
+  clearUnlockCookie(res, req);
   return res.status(200).json({ success: true });
 }
 

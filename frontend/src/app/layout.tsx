@@ -46,7 +46,7 @@ export default function RootLayout({
       </head>
       {/* Allows browser extensions (e.g. ColorZilla cz-shortcut-listen) on body without muting child hydration checks */}
       <body
-        className="h-full antialiased flex flex-col font-sans bg-[var(--bg-primary)] text-[var(--text-primary)]"
+        className="h-full antialiased flex flex-col font-sans yindra-canvas text-[var(--text-primary)]"
         suppressHydrationWarning
       >
         <ThemeProvider>{children}</ThemeProvider>

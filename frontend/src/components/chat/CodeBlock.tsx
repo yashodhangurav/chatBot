@@ -33,12 +33,12 @@ export function CodeBlock({ language, value }: CodeBlockProps) {
       cleanLang === 'js'
         ? 'javascript'
         : cleanLang === 'ts'
-        ? 'typescript'
-        : cleanLang === 'py'
-        ? 'python'
-        : cleanLang === 'sh' || cleanLang === 'shell' || cleanLang === 'zsh'
-        ? 'bash'
-        : cleanLang;
+          ? 'typescript'
+          : cleanLang === 'py'
+            ? 'python'
+            : cleanLang === 'sh' || cleanLang === 'shell' || cleanLang === 'zsh'
+              ? 'bash'
+              : cleanLang;
 
     if (langKey && Prism.languages[langKey]) {
       try {
@@ -67,9 +67,12 @@ export function CodeBlock({ language, value }: CodeBlockProps) {
   const displayLanguage = cleanLang || 'text';
 
   return (
-    <div className="relative my-3.5 rounded-xl border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden text-[var(--code-text)] font-mono text-xs sm:text-[13px] shadow-[var(--shadow-xs)] yindra-surface">
+    <div className="relative my-3.5 rounded-[18px] border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden text-[var(--code-text)] font-mono text-xs sm:text-[13px] shadow-[var(--shadow-glass-pill)] yindra-surface">
       {/* Code Header Bar */}
-      <div className="flex items-center justify-between px-3.5 py-2 bg-[var(--code-header-bg)] border-b border-[var(--code-border)] text-xs text-[var(--text-secondary)] select-none">
+      <div
+        data-clipboard-ignore="true"
+        className="flex items-center justify-between px-4 py-2 bg-[var(--code-header-bg)] border-b border-[var(--code-border)] text-xs text-[var(--text-secondary)] select-none"
+      >
         <span className="font-mono lowercase tracking-wide text-[11px] text-[var(--text-secondary)] font-medium">
           {displayLanguage}
         </span>
@@ -77,7 +80,7 @@ export function CodeBlock({ language, value }: CodeBlockProps) {
           type="button"
           onClick={handleCopyCode}
           aria-label="Copy code to clipboard"
-          className="yindra-press yindra-focus flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="yindra-press yindra-focus flex items-center gap-1.5 px-2.5 py-0.5 rounded-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
         >
           {copied ? (
             <>

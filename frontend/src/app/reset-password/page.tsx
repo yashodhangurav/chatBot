@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Eye, EyeOff, Loader2, Check, Circle, ArrowLeft } from 'lucide-react';
 import { AuthCardShell } from '@/components/auth/AuthCardShell';
-import { Button } from '@/components/ui/button';
+import { GlassButton, GlassInput, GlassToast } from '@/components/glass';
 import { apiAuth, ApiClientError } from '@/lib/api/client';
 
 function ResetPasswordInner() {
@@ -74,7 +74,7 @@ function ResetPasswordInner() {
       footer={
         <Link
           href="/login"
-          className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] dark:hover:text-[var(--accent-lavender)]"
+          className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] hover:opacity-75"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           Back to sign in
@@ -82,20 +82,8 @@ function ResetPasswordInner() {
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
-          >
-            {error}
-          </div>
-        )}
-
-        {successMsg && (
-          <div className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
-            {successMsg}
-          </div>
-        )}
+        {error && <GlassToast tone="danger">{error}</GlassToast>}
+        {successMsg && <GlassToast tone="success">{successMsg}</GlassToast>}
 
         {!tokenFromUrl && (
           <div>
@@ -105,14 +93,14 @@ function ResetPasswordInner() {
             >
               Reset token
             </label>
-            <input
+            <GlassInput
               id="reset-token"
               type="text"
               required
               value={token}
               onChange={(e) => setToken(e.target.value)}
               placeholder="Paste your reset token"
-              className="yindra-focus w-full h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 font-mono text-xs text-[var(--text-primary)]"
+              className="font-mono text-xs"
             />
           </div>
         )}
@@ -125,7 +113,7 @@ function ResetPasswordInner() {
             New password
           </label>
           <div className="relative">
-            <input
+            <GlassInput
               id="reset-password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
@@ -133,7 +121,7 @@ function ResetPasswordInner() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimum 12 characters"
-              className="yindra-focus w-full h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] pl-3 pr-10 text-sm text-[var(--text-primary)]"
+              className="pr-10"
             />
             <button
               type="button"
@@ -166,7 +154,7 @@ function ResetPasswordInner() {
           >
             Confirm new password
           </label>
-          <input
+          <GlassInput
             id="reset-confirm"
             type={showPassword ? 'text' : 'password'}
             autoComplete="new-password"
@@ -174,25 +162,25 @@ function ResetPasswordInner() {
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder="Re-enter your new password"
-            className="yindra-focus w-full h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 text-sm text-[var(--text-primary)]"
           />
         </div>
 
-        <Button
+        <GlassButton
           type="submit"
           variant="primary"
+          size="lg"
           disabled={isSubmitting}
-          className="w-full h-10 text-sm font-medium"
+          className="w-full font-semibold"
         >
           {isSubmitting ? (
             <>
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              Updating password...
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Updating password...</span>
             </>
           ) : (
-            'Reset password'
+            <span>Reset password</span>
           )}
-        </Button>
+        </GlassButton>
       </form>
     </AuthCardShell>
   );
@@ -200,7 +188,7 @@ function ResetPasswordInner() {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[var(--bg-primary)]" />}>
+    <Suspense fallback={<div className="min-h-screen yindra-canvas" />}>
       <ResetPasswordInner />
     </Suspense>
   );

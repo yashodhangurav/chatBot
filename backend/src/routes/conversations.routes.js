@@ -7,6 +7,12 @@ import {
   getConversationById,
   getMessages,
   listConversations,
+  lockConversation,
+  relockConversation,
+  removeConversationLock,
+  shareConversation,
+  unlockConversation,
+  unshareConversation,
   updateConversation,
 } from '../controllers/conversations.controller.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
@@ -22,6 +28,12 @@ router.delete('/', clearAllConversations);
 router.get('/:id', getConversationById);
 router.patch('/:id', updateConversation);
 router.delete('/:id', deleteConversation);
+router.post('/:id/share', shareConversation);
+router.delete('/:id/share', unshareConversation);
+router.post('/:id/lock', lockConversation);
+router.post('/:id/unlock', unlockConversation);
+router.post('/:id/relock', relockConversation);
+router.post('/:id/lock/remove', removeConversationLock);
 router.get('/:id/messages', getMessages);
 router.post('/:id/messages', createMessage);
 

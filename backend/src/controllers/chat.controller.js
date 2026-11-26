@@ -1,8 +1,13 @@
 import { connectDB } from '../config/database.js';
-import { Conversation, Message } from '../models/index.js';
+import { Attachment, Conversation, Message } from '../models/index.js';
 import { validateConversationOwnership } from '../middleware/auth.middleware.js';
-import { executeProviderStream, getAvailableModelsStatus } from '../services/ai/aiProvider.service.js';
+import {
+  executeProviderStream,
+  getAvailableModelsStatus,
+  getEffectiveModelCapabilities,
+} from '../services/ai/aiProvider.service.js';
 import { validateProviderAndModel } from '../services/ai/models.service.js';
+import { resolveMessagesWithAttachments } from '../services/attachments/attachmentStorage.service.js';
 import { collectProjectContext } from '../services/agent/contextManager.service.js';
 import { createDefaultToolRegistry } from '../services/agent/tools.service.js';
 import {
@@ -12,6 +17,7 @@ import {
 import { loadPausedAgentRun } from '../services/agent/runStore.service.js';
 import { stripUnsafeMongoKeys } from '../utils/sanitize.js';
 import { deriveConversationTitle } from '../utils/serializers.js';
+import { isConversationUnlocked } from '../utils/tokens.js';
 import { agentApproveSchema } from '../validators/chat.validator.js';
 
 const MAX_MESSAGES = 100;
@@ -37,16 +43,24 @@ function validateChatMessagesPayload(messages) {
     if (!msg || typeof msg !== 'object') {
       return `Message at index ${i} is not a valid object.`;
     }
-    if (typeof msg.content !== 'string' || msg.content.trim() === '') {
-      return `Message at index ${i} has empty or non-string content.`;
+    const contentStr = typeof msg.content === 'string' ? msg.content : '';
+    const hasAttachments =
+      (Array.isArray(msg.attachmentIds) && msg.attachmentIds.length > 0) ||
+      (Array.isArray(msg.attachments) && msg.attachments.length > 0);
+
+    if (typeof msg.content !== 'string' || (contentStr.trim() === '' && !hasAttachments)) {
+      return `Message at index ${i} has empty content and no attachments.`;
     }
-    if (msg.content.length > MAX_MESSAGE_LENGTH) {
+    if (contentStr.length > MAX_MESSAGE_LENGTH) {
       return `Message at index ${i} exceeds maximum length of ${MAX_MESSAGE_LENGTH} characters.`;
+    }
+    if (Array.isArray(msg.attachmentIds) && msg.attachmentIds.length > 6) {
+      return `Message at index ${i} exceeds maximum of 6 attachments.`;
     }
     if (!msg.role || !validRoles.includes(msg.role)) {
       return `Message at index ${i} has invalid role "${msg.role}". Allowed roles: ${validRoles.join(', ')}.`;
     }
-    totalLength += msg.content.length;
+    totalLength += contentStr.length;
   }
 
   if (totalLength > MAX_TOTAL_LENGTH) {
@@ -58,7 +72,11 @@ function validateChatMessagesPayload(messages) {
 
 function mapProviderErrorStatus(errorMsg) {
   const lower = errorMsg.toLowerCase();
+  const isVisionUnsupported =
+    lower.includes('does not support image analysis') ||
+    lower.includes('select a vision-capable model');
   const isNotRunning =
+    lower.includes('cannot connect to your local ollama') ||
     lower.includes('ollama is not running') ||
     lower.includes('offline') ||
     lower.includes('high demand') ||
@@ -73,6 +91,7 @@ function mapProviderErrorStatus(errorMsg) {
     lower.includes('is not configured') ||
     lower.includes('permission denied');
 
+  if (isVisionUnsupported) return 400;
   if (isKeyError) return 401;
   if (isRateLimit) return 429;
   if (isTimeout) return 504;
@@ -162,13 +181,48 @@ export async function streamChat(req, res) {
       if (!ownership.ok) {
         return res.status(ownership.status).json({ error: ownership.error });
       }
+      if (!isConversationUnlocked(req, ownership.conversation)) {
+        return res.status(423).json({
+          error: 'Conversation is locked. Unlock it before sending messages.',
+          code: 'CONVERSATION_LOCKED',
+          locked: true,
+        });
+      }
       resolvedConversationId = String(ownership.conversation._id);
       resolvedConversationUserId = String(ownership.conversation.userId);
       currentConversationTitle = ownership.conversation.title;
-    } else if (createConversationIfMissing) {
-      await connectDB();
+    }
+
+    await connectDB();
+
+    const capabilities = await getEffectiveModelCapabilities(
+      validatedTarget.provider,
+      validatedTarget.model
+    );
+    const resolvedMessages = await resolveMessagesWithAttachments({
+      userId: resolvedConversationUserId,
+      conversationId: resolvedConversationId,
+      messages,
+      includeImages: capabilities.supportsImages,
+    });
+
+    const latestResolved = resolvedMessages[resolvedMessages.length - 1];
+    const latestHasImage = Boolean(
+      latestResolved?.attachmentSummaries?.some((att) => att.kind === 'image')
+    );
+
+    if (latestHasImage && !capabilities.supportsImages) {
+      return res.status(400).json({
+        error: 'This model does not support image analysis. Please select a vision-capable model.',
+      });
+    }
+
+    if (!resolvedConversationId && createConversationIfMissing) {
       const firstUserMessage = messages.find((m) => m.role === 'user');
-      const title = firstUserMessage ? deriveConversationTitle(firstUserMessage.content) : 'New Chat';
+      const fallbackTitle = firstUserMessage?.content?.trim()
+        ? firstUserMessage.content
+        : latestResolved?.attachmentSummaries?.[0]?.name || 'New Chat';
+      const title = deriveConversationTitle(fallbackTitle);
       const created = await Conversation.create({
         userId: req.auth.user.id,
         title,
@@ -186,17 +240,34 @@ export async function streamChat(req, res) {
     let savedUserMessageId = null;
 
     if (resolvedConversationId && saveMessages && latestMessage.role === 'user') {
-      await connectDB();
       const now = new Date();
+      const storedContent =
+        latestMessage.content?.trim() ||
+        (latestHasImage ? 'Please analyze the attached image(s).' : 'Please analyze the attached file(s).');
+
       const userMsgDoc = await Message.create({
         conversationId: resolvedConversationId,
         userId: resolvedConversationUserId,
         role: 'user',
-        content: latestMessage.content,
+        content: storedContent,
         mode: 'ask',
+        attachments:
+          latestResolved?.attachmentSummaries?.length > 0
+            ? latestResolved.attachmentSummaries
+            : undefined,
         createdAt: now,
       });
       savedUserMessageId = String(userMsgDoc._id);
+
+      const savedAttachmentIds = (latestResolved?.attachmentSummaries || [])
+        .map((a) => a.attachmentId)
+        .filter(Boolean);
+      if (savedAttachmentIds.length > 0) {
+        await Attachment.updateMany(
+          { _id: { $in: savedAttachmentIds }, userId: resolvedConversationUserId },
+          { $set: { conversationId: resolvedConversationId, messageId: userMsgDoc._id } }
+        );
+      }
 
       const convUpdates = {
         provider: validatedTarget.provider,
@@ -205,7 +276,11 @@ export async function streamChat(req, res) {
         lastMessageAt: now,
       };
       if (currentConversationTitle === 'New Chat') {
-        convUpdates.title = deriveConversationTitle(latestMessage.content);
+        const titleSeed =
+          latestMessage.content?.trim() ||
+          latestResolved?.attachmentSummaries?.[0]?.name ||
+          'New Chat';
+        convUpdates.title = deriveConversationTitle(titleSeed);
       }
       await Conversation.updateOne({ _id: resolvedConversationId }, { $set: convUpdates });
     }
@@ -213,7 +288,7 @@ export async function streamChat(req, res) {
     const providerResult = await executeProviderStream({
       provider: validatedTarget.provider,
       model: validatedTarget.model,
-      messages,
+      messages: resolvedMessages,
       systemInstruction,
       signal: abortController.signal,
     });
@@ -371,13 +446,48 @@ export async function streamAgent(req, res) {
       if (!ownership.ok) {
         return res.status(ownership.status).json({ error: ownership.error });
       }
+      if (!isConversationUnlocked(req, ownership.conversation)) {
+        return res.status(423).json({
+          error: 'Conversation is locked. Unlock it before sending messages.',
+          code: 'CONVERSATION_LOCKED',
+          locked: true,
+        });
+      }
       resolvedConversationId = String(ownership.conversation._id);
       resolvedConversationUserId = String(ownership.conversation.userId);
       currentConversationTitle = ownership.conversation.title;
-    } else if (createConversationIfMissing) {
-      await connectDB();
+    }
+
+    await connectDB();
+
+    const capabilities = await getEffectiveModelCapabilities(
+      validatedTarget.provider,
+      validatedTarget.model
+    );
+    const resolvedMessages = await resolveMessagesWithAttachments({
+      userId: resolvedConversationUserId,
+      conversationId: resolvedConversationId || null,
+      messages,
+      includeImages: capabilities.supportsImages,
+    });
+
+    const latestResolved = resolvedMessages[resolvedMessages.length - 1];
+    const latestHasImage = Boolean(
+      latestResolved?.attachmentSummaries?.some((att) => att.kind === 'image')
+    );
+
+    if (latestHasImage && !capabilities.supportsImages) {
+      return res.status(400).json({
+        error: 'This model does not support image analysis. Please select a vision-capable model.',
+      });
+    }
+
+    if (!resolvedConversationId && createConversationIfMissing) {
       const firstUserMessage = messages.find((m) => m.role === 'user');
-      const title = firstUserMessage ? deriveConversationTitle(firstUserMessage.content) : 'New Chat';
+      const fallbackTitle = firstUserMessage?.content?.trim()
+        ? firstUserMessage.content
+        : latestResolved?.attachmentSummaries?.[0]?.name || 'New Chat';
+      const title = deriveConversationTitle(fallbackTitle);
       const created = await Conversation.create({
         userId: req.auth.user.id,
         title,
@@ -393,16 +503,33 @@ export async function streamAgent(req, res) {
 
     const latestMessage = messages[messages.length - 1];
     if (resolvedConversationId && saveMessages && latestMessage.role === 'user') {
-      await connectDB();
       const now = new Date();
-      await Message.create({
+      const storedContent =
+        latestMessage.content?.trim() ||
+        (latestHasImage ? 'Please analyze the attached image(s).' : 'Please analyze the attached file(s).');
+
+      const userMsgDoc = await Message.create({
         conversationId: resolvedConversationId,
         userId: resolvedConversationUserId,
         role: 'user',
-        content: latestMessage.content,
+        content: storedContent,
         mode: 'agent',
+        attachments:
+          latestResolved?.attachmentSummaries?.length > 0
+            ? latestResolved.attachmentSummaries
+            : undefined,
         createdAt: now,
       });
+
+      const savedAttachmentIds = (latestResolved?.attachmentSummaries || [])
+        .map((a) => a.attachmentId)
+        .filter(Boolean);
+      if (savedAttachmentIds.length > 0) {
+        await Attachment.updateMany(
+          { _id: { $in: savedAttachmentIds }, userId: resolvedConversationUserId },
+          { $set: { conversationId: resolvedConversationId, messageId: userMsgDoc._id } }
+        );
+      }
 
       const convUpdates = {
         provider: validatedTarget.provider,
@@ -411,7 +538,11 @@ export async function streamAgent(req, res) {
         lastMessageAt: now,
       };
       if (currentConversationTitle === 'New Chat') {
-        convUpdates.title = deriveConversationTitle(latestMessage.content);
+        const titleSeed =
+          latestMessage.content?.trim() ||
+          latestResolved?.attachmentSummaries?.[0]?.name ||
+          'New Chat';
+        convUpdates.title = deriveConversationTitle(titleSeed);
       }
       await Conversation.updateOne({ _id: resolvedConversationId }, { $set: convUpdates });
     }
@@ -474,7 +605,7 @@ export async function streamAgent(req, res) {
         conversationId: resolvedConversationId,
         provider: validatedTarget.provider,
         model: validatedTarget.model,
-        history: messages,
+        history: resolvedMessages,
         emit,
         signal: abortController.signal,
       });

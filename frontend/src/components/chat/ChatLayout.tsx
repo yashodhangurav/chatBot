@@ -6,6 +6,7 @@ import { useTextToSpeech } from '@/hooks/useTextToSpeech';
 import { ChatMessageItem } from '@/types/chat';
 import { SpeechLanguage } from '@/hooks/useSpeechRecognition';
 import { SafeUserDTO } from '@/types/user';
+import { cn } from '@/lib/utils';
 import { ChatSidebar } from './ChatSidebar';
 import { ChatWindow } from './ChatWindow';
 
@@ -133,6 +134,7 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
     isLoadingOlderMessages,
     loadOlderMessages,
     models,
+    projects,
     isLoadingModels,
     selectedProvider,
     selectedModel,
@@ -142,6 +144,7 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
     selectChatMode,
     selectThemePreference,
     refreshModels,
+    createProject,
     sendMessage,
     approveAgentAction,
     stopGeneration,
@@ -151,6 +154,14 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
     startNewChat,
     selectConversation,
     renameConversation,
+    togglePinConversation,
+    shareConversation,
+    unshareConversation,
+    lockConversation,
+    unlockConversation,
+    relockConversation,
+    removeConversationLock,
+    moveConversationToProject,
     archiveConversation,
     deleteConversation,
     clearAllConversations,
@@ -161,9 +172,9 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
   });
 
   const handleSendMessage = useCallback(
-    (text: string) => {
+    (text: string, files?: File[]) => {
       tts.stop();
-      sendMessage(text);
+      sendMessage(text, undefined, files);
     },
     [sendMessage, tts]
   );
@@ -216,10 +227,14 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
     clearCurrentConversation();
   }, [clearCurrentConversation, tts]);
 
-  // Unified server & client workspace shell prevents SSR/client hydration mismatches
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)]">
-      {/* Left Sidebar */}
+    <div
+      className={cn(
+        'flex h-screen w-full overflow-hidden yindra-canvas text-[var(--text-primary)] p-0 md:p-3 transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        isCollapsedDesktop ? 'md:gap-0' : 'md:gap-3'
+      )}
+    >
+      {/* Floating Apple Liquid Glass Sidebar */}
       <ChatSidebar
         conversations={conversations}
         activeId={activeConversationId}
@@ -227,7 +242,9 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
         onNewChat={handleNewChat}
         onDeleteConversation={handleDeleteConversation}
         onRenameConversation={renameConversation}
+        onTogglePinConversation={togglePinConversation}
         onArchiveConversation={archiveConversation}
+        onClearCurrent={handleClearCurrent}
         onClearAll={handleClearAll}
         searchQuery={searchQuery}
         onChangeSearchQuery={setSearchQuery}
@@ -256,11 +273,24 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
         onThemePreferenceChange={selectThemePreference}
       />
 
-      {/* Main Chat Area */}
+      {/* Main Chat Canvas */}
       <ChatWindow
         messages={messages}
         isLoading={isLoading}
         activeTitle={activeConversation?.title}
+        activeConversation={activeConversation}
+        projects={projects}
+        onTogglePinConversation={togglePinConversation}
+        onRenameConversation={renameConversation}
+        onShareConversation={shareConversation}
+        onUnshareConversation={unshareConversation}
+        onLockConversation={lockConversation}
+        onUnlockConversation={unlockConversation}
+        onRelockConversation={relockConversation}
+        onRemoveConversationLock={removeConversationLock}
+        onMoveConversationToProject={moveConversationToProject}
+        onCreateProject={createProject}
+        onArchiveConversation={archiveConversation}
         onSendMessage={handleSendMessage}
         onStopGeneration={stopGeneration}
         onRetry={handleRetry}

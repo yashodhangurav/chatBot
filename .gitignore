@@ -21,6 +21,10 @@ dist/
 */build/
 */dist/
 
+# backend runtime uploads
+backend/storage/
+*/storage/
+
 # misc
 .DS_Store
 *.pem

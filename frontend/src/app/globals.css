@@ -3,8 +3,8 @@
 @import "../styles/design-tokens.css";
 
 @theme inline {
-  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", var(--font-inter), system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", var(--font-jetbrains-mono), Menlo, Monaco, Consolas, monospace;
 }
 
 * {
@@ -12,17 +12,87 @@
 }
 
 body {
-  background-color: var(--bg-primary);
+  background-color: var(--canvas-bg);
+  background-image: var(--canvas-gradient);
+  background-attachment: fixed;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  transition: background-color 200ms ease, color 180ms ease;
+  transition: background-color 240ms ease, color 200ms ease;
+}
+
+.yindra-canvas {
+  background-color: var(--canvas-bg);
+  background-image: var(--canvas-gradient);
+}
+
+/* Liquid Glass Glossy Surface Primitives (with progressive enhancement fallback) */
+.glass-surface {
+  background-color: var(--glass-surface);
+  background-image: var(--glass-gloss-sheen);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight-inset), var(--shadow-glass-card);
+  -webkit-backdrop-filter: var(--blur-main);
+  backdrop-filter: var(--blur-main);
+}
+
+.glass-surface-elevated {
+  background-color: var(--glass-surface-elevated);
+  background-image: var(--glass-gloss-sheen-elevated);
+  border: 1px solid var(--glass-border-strong);
+  box-shadow: var(--glass-highlight-inset), var(--shadow-glass-popover);
+  -webkit-backdrop-filter: var(--blur-main);
+  backdrop-filter: var(--blur-main);
+}
+
+.glass-surface-subtle {
+  background-color: var(--glass-surface-subtle);
+  background-image: var(--glass-gloss-sheen-subtle);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight-inset);
+  -webkit-backdrop-filter: var(--blur-secondary);
+  backdrop-filter: var(--blur-secondary);
+}
+
+/* Apple Top-Rim Specular Gloss Overlay for Interactive Pills, Badges & Primary Actions */
+.glass-gloss-pill {
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 0 rgba(0, 0, 0, 0.08),
+    var(--shadow-glass-pill);
+}
+
+.glass-gloss-pill::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 46% 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.08) 65%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+  opacity: 0.9;
+  transition: opacity 180ms ease;
+}
+
+.glass-gloss-pill:hover::after {
+  opacity: 1;
+}
+
+.dark .glass-gloss-pill::after {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.04) 68%, rgba(255, 255, 255, 0) 100%);
+}
+
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glass-surface,
+  .glass-surface-elevated,
+  .glass-surface-subtle {
+    background-color: var(--glass-fallback);
+  }
 }
 
 .yindra-surface,
 aside,
 header,
 section {
-  transition: background-color 200ms ease, border-color 200ms ease, color 180ms ease;
+  transition: background-color 220ms ease, border-color 220ms ease, color 180ms ease;
 }
 
 code,
@@ -42,16 +112,43 @@ pre,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(160, 174, 188, 0.35);
+  background: rgba(92, 95, 102, 0.22);
   border-radius: 3px;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: rgba(160, 160, 160, 0.25);
+  background: rgba(255, 255, 255, 0.16);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(160, 174, 188, 0.55);
+  background: rgba(92, 95, 102, 0.42);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.prompt-scrollbar::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+  background: transparent;
+}
+
+.prompt-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.prompt-scrollbar::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 4px;
+}
+
+.prompt-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: rgba(92, 95, 102, 0.35);
+}
+
+.dark .prompt-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
 }
 
 /* Dual-Theme Syntax Highlighting Tokens for PrismJS Code Blocks */
@@ -163,7 +260,7 @@ pre,
   animation: voice-wave-bar 1.15s ease-in-out infinite 0.4s;
 }
 
-/* Apple-Inspired Motion Keyframes (GPU-composited transform & opacity) */
+/* Apple-Inspired Motion Keyframes */
 @keyframes yindra-fade-up {
   from {
     opacity: 0;
@@ -187,7 +284,7 @@ pre,
 @keyframes yindra-scale-in {
   from {
     opacity: 0;
-    transform: scale(0.985) translateY(4px);
+    transform: scale(0.97) translateY(4px);
   }
   to {
     opacity: 1;
@@ -206,76 +303,6 @@ pre,
     opacity: 0.95;
     transform: scale(1);
   }
-}
-
-.yindra-app-enter {
-  animation: yindra-fade-up 240ms var(--ease-apple) both;
-}
-
-.yindra-msg-enter {
-  animation: yindra-fade-up 220ms var(--ease-apple) both;
-}
-
-.yindra-popover-enter {
-  animation: yindra-scale-in 180ms var(--ease-apple) both;
-}
-
-.yindra-fade-enter {
-  animation: yindra-fade-in 180ms var(--ease-apple) both;
-}
-
-.yindra-dot {
-  animation: yindra-dot-pulse 1.3s ease-in-out infinite;
-}
-
-.yindra-dot-1 {
-  animation-delay: -0.26s;
-}
-
-.yindra-dot-2 {
-  animation-delay: -0.13s;
-}
-
-.yindra-dot-3 {
-  animation-delay: 0s;
-}
-
-.yindra-press {
-  transition: transform 120ms var(--ease-press), background-color 180ms ease,
-    border-color 180ms ease, color 160ms ease, opacity 160ms ease;
-}
-
-.yindra-press:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.yindra-focus:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-/* Spring Prompt Composer Animations & Scrollbar */
-.prompt-scrollbar::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-  background: transparent;
-}
-
-.prompt-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.prompt-scrollbar::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 4px;
-}
-
-.prompt-scrollbar:hover::-webkit-scrollbar-thumb {
-  background: rgba(160, 174, 188, 0.4);
-}
-
-.dark .prompt-scrollbar:hover::-webkit-scrollbar-thumb {
-  background: rgba(160, 160, 160, 0.35);
 }
 
 @keyframes yindra-morph-in {
@@ -300,12 +327,58 @@ pre,
   }
 }
 
+.yindra-app-enter {
+  animation: yindra-fade-up 280ms var(--ease-apple) both;
+}
+
+.yindra-msg-enter {
+  animation: yindra-fade-up 240ms var(--ease-apple) both;
+}
+
+.yindra-popover-enter {
+  animation: yindra-scale-in 200ms var(--ease-apple) both;
+}
+
+.yindra-fade-enter {
+  animation: yindra-fade-in 200ms var(--ease-apple) both;
+}
+
 .yindra-morph-in {
-  animation: yindra-morph-in 260ms cubic-bezier(0.175, 0.885, 0.32, 1.275) both;
+  animation: yindra-morph-in 260ms var(--ease-spring) both;
 }
 
 .yindra-thumb-in {
-  animation: yindra-thumb-in 320ms cubic-bezier(0.175, 0.885, 0.32, 1.275) backwards;
+  animation: yindra-thumb-in 320ms var(--ease-spring) backwards;
+}
+
+.yindra-dot {
+  animation: yindra-dot-pulse 1.3s ease-in-out infinite;
+}
+
+.yindra-dot-1 {
+  animation-delay: -0.26s;
+}
+
+.yindra-dot-2 {
+  animation-delay: -0.13s;
+}
+
+.yindra-dot-3 {
+  animation-delay: 0s;
+}
+
+.yindra-press {
+  transition: transform 140ms var(--ease-press), background-color 180ms ease,
+    border-color 180ms ease, color 160ms ease, opacity 160ms ease, box-shadow 180ms ease;
+}
+
+.yindra-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.yindra-focus:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -336,6 +409,7 @@ pre,
 
   .yindra-press,
   .yindra-surface,
+  .glass-gloss-pill::after,
   body,
   aside,
   header,

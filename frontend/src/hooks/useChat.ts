@@ -6,8 +6,10 @@ import {
   AiModelInfo,
   AiProvider,
   ChatApiRequestMessage,
+  ChatAttachment,
   ChatMessageItem,
   Conversation,
+  ProjectItem,
 } from '@/types/chat';
 import {
   AgentExecutionState,
@@ -15,7 +17,7 @@ import {
   ChatMode,
 } from '@/types/agent';
 import { SafeUserDTO, ThemePreference } from '@/types/user';
-import { apiAi, apiAuth, apiConversations, apiUsers } from '@/lib/api/client';
+import { apiAi, apiAttachments, apiAuth, apiConversations, apiProjects, apiUsers } from '@/lib/api/client';
 import { useTheme } from '@/components/providers/ThemeProvider';
 
 export interface WorkspaceSummaryInfo {
@@ -39,6 +41,38 @@ function generateConversationTitle(firstMessage: string): string {
     return cleaned;
   }
   return `${cleaned.slice(0, 48).trim()}...`;
+}
+
+function mapConversationSummary(c: Record<string, unknown>): Conversation {
+  return {
+    id: String(c.id),
+    title: String(c.title || 'New Chat'),
+    messages: [],
+    createdAt: Number(c.createdAt || Date.now()),
+    updatedAt: Number(c.updatedAt || Date.now()),
+    selectedProvider: (c.selectedProvider as AiProvider) || undefined,
+    selectedModel: typeof c.selectedModel === 'string' ? c.selectedModel : undefined,
+    chatMode: c.chatMode === 'agent' || c.chatMode === 'ask' ? c.chatMode : undefined,
+    isArchived: Boolean(c.isArchived),
+    isPinned: Boolean(c.isPinned),
+    pinnedAt: typeof c.pinnedAt === 'number' ? c.pinnedAt : null,
+    isLocked: Boolean(c.isLocked),
+    isUnlocked: c.isLocked ? Boolean(c.isUnlocked) : true,
+    isShared: Boolean(c.isShared || c.shareToken),
+    shareToken: typeof c.shareToken === 'string' ? c.shareToken : null,
+    sharedAt: typeof c.sharedAt === 'number' ? c.sharedAt : null,
+    projectId: typeof c.projectId === 'string' ? c.projectId : null,
+    projectName: typeof c.projectName === 'string' ? c.projectName : null,
+    lastMessageAt: Number(c.lastMessageAt || c.updatedAt || Date.now()),
+  };
+}
+
+function sortConversationsList(list: Conversation[]): Conversation[] {
+  return [...list].sort((a, b) => {
+    const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+    if (pinDiff !== 0) return pinDiff;
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
 }
 
 function cleanDisplayError(msg: string): string {
@@ -71,7 +105,7 @@ function cleanDisplayError(msg: string): string {
 
   const lower = text.toLowerCase();
 
-  if (lower.includes('ollama') || lower.includes('gamma3:1b')) {
+  if (lower.includes('ollama') || lower.includes('gamma3:1b') || lower.includes('qwen')) {
     return text;
   }
   if (lower.includes('groq')) {
@@ -160,6 +194,7 @@ export function useChat(options?: UseChatOptions) {
   const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState<boolean>(false);
 
   const [models, setModels] = useState<AiModelInfo[]>([]);
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [isLoadingModels, setIsLoadingModels] = useState<boolean>(true);
   const [defaultProvider, setDefaultProvider] = useState<AiProvider>(
     initialPrefs?.preferredProvider || 'gemini'
@@ -239,7 +274,20 @@ export function useChat(options?: UseChatOptions) {
     }
   }, [applyFetchedModels]);
 
-  // Load models & workspace summary independently on mount
+  const refreshProjects = useCallback(async () => {
+    try {
+      const res = await apiProjects.list();
+      if (handleUnauthorizedResponse(res) || !res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.projects)) {
+        setProjects(data.projects as ProjectItem[]);
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+  }, []);
+
+  // Load models, projects & workspace summary independently on mount
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -283,7 +331,7 @@ export function useChat(options?: UseChatOptions) {
         }
       };
 
-      await Promise.allSettled([loadModels(), loadWorkspace()]);
+      await Promise.allSettled([loadModels(), loadWorkspace(), refreshProjects()]);
       if (!cancelled) {
         setIsLoadingModels(false);
       }
@@ -292,7 +340,7 @@ export function useChat(options?: UseChatOptions) {
     return () => {
       cancelled = true;
     };
-  }, [applyFetchedModels]);
+  }, [applyFetchedModels, refreshProjects]);
 
   // Fetch single conversation's messages from backend
   const loadConversationDetails = useCallback(async (conversationId: string) => {
@@ -300,9 +348,27 @@ export function useChat(options?: UseChatOptions) {
     try {
       const res = await apiConversations.getById(conversationId, 50);
       if (handleUnauthorizedResponse(res)) return;
+
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 423 || data?.locked) {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  ...(data.conversation || {}),
+                  isLocked: true,
+                  isUnlocked: false,
+                  messages: [],
+                }
+              : c
+          )
+        );
+        return;
+      }
+
       if (!res.ok) return;
 
-      const data = await res.json();
       const fetchedMessages = Array.isArray(data?.messages)
         ? (data.messages as ChatMessageItem[])
         : [];
@@ -313,6 +379,7 @@ export function useChat(options?: UseChatOptions) {
             ? {
                 ...c,
                 ...(data.conversation || {}),
+                isUnlocked: true,
                 messages: fetchedMessages,
               }
             : c
@@ -353,29 +420,20 @@ export function useChat(options?: UseChatOptions) {
         if (cancelled) return;
 
         const summaries: Conversation[] = Array.isArray(data?.conversations)
-          ? data.conversations.map((c: Record<string, unknown>) => ({
-              id: String(c.id),
-              title: String(c.title || 'New Chat'),
-              messages: [],
-              createdAt: Number(c.createdAt || Date.now()),
-              updatedAt: Number(c.updatedAt || Date.now()),
-              selectedProvider: (c.selectedProvider as AiProvider) || undefined,
-              selectedModel: typeof c.selectedModel === 'string' ? c.selectedModel : undefined,
-              chatMode: c.chatMode === 'agent' || c.chatMode === 'ask' ? c.chatMode : undefined,
-              isArchived: Boolean(c.isArchived),
-              lastMessageAt: Number(c.lastMessageAt || c.updatedAt || Date.now()),
-            }))
+          ? data.conversations.map((c: Record<string, unknown>) => mapConversationSummary(c))
           : [];
 
         setConversations((prev) => {
-          // Retain already-loaded messages in memory for matching conversations
+          // Retain already-loaded messages in memory for unlocked matching conversations
           const prevMap = new Map(prev.map((p) => [p.id, p]));
-          return summaries.map((s) => {
-            const existing = prevMap.get(s.id);
-            return existing && existing.messages.length > 0
-              ? { ...s, messages: existing.messages }
-              : s;
-          });
+          return sortConversationsList(
+            summaries.map((s) => {
+              const existing = prevMap.get(s.id);
+              const keepMessages =
+                existing && existing.messages.length > 0 && (!s.isLocked || s.isUnlocked);
+              return keepMessages ? { ...s, messages: existing.messages } : s;
+            })
+          );
         });
 
         setConversationsHasMore(Boolean(data?.pagination?.hasMore));
@@ -425,23 +483,13 @@ export function useChat(options?: UseChatOptions) {
       if (handleUnauthorizedResponse(res) || !res.ok) return;
       const data = await res.json();
       const more: Conversation[] = Array.isArray(data?.conversations)
-        ? data.conversations.map((c: Record<string, unknown>) => ({
-            id: String(c.id),
-            title: String(c.title || 'New Chat'),
-            messages: [],
-            createdAt: Number(c.createdAt || Date.now()),
-            updatedAt: Number(c.updatedAt || Date.now()),
-            selectedProvider: (c.selectedProvider as AiProvider) || undefined,
-            selectedModel: typeof c.selectedModel === 'string' ? c.selectedModel : undefined,
-            chatMode: c.chatMode === 'agent' || c.chatMode === 'ask' ? c.chatMode : undefined,
-            isArchived: Boolean(c.isArchived),
-          }))
+        ? data.conversations.map((c: Record<string, unknown>) => mapConversationSummary(c))
         : [];
 
       setConversations((prev) => {
         const seen = new Set(prev.map((c) => c.id));
         const uniqueMore = more.filter((m) => !seen.has(m.id));
-        return [...prev, ...uniqueMore];
+        return sortConversationsList([...prev, ...uniqueMore]);
       });
       setConversationsHasMore(Boolean(data?.pagination?.hasMore));
       setConversationsNextCursor(data?.pagination?.nextCursor || null);
@@ -588,15 +636,264 @@ export function useChat(options?: UseChatOptions) {
     [loadConversationDetails]
   );
 
-  const renameConversation = useCallback(async (id: string, title: string) => {
-    const trimmed = title.trim();
-    if (!trimmed) return;
-    setConversations((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, title: trimmed } : c))
-    );
-    const res = await apiConversations.update(id, { title: trimmed });
-    if (handleUnauthorizedResponse(res)) return;
-  }, []);
+  const renameConversation = useCallback(
+    async (id: string, title: string): Promise<{ ok: boolean; error?: string }> => {
+      const trimmed = title.trim();
+      if (!trimmed) return { ok: false, error: 'Title cannot be empty.' };
+      const res = await apiConversations.update(id, { title: trimmed });
+      if (handleUnauthorizedResponse(res)) return { ok: false, error: 'Session expired.' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Could not rename conversation.' };
+      }
+      setConversations((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, ...(data.conversation || {}), title: trimmed } : c))
+      );
+      return { ok: true };
+    },
+    []
+  );
+
+  const togglePinConversation = useCallback(
+    async (id: string, isPinned: boolean): Promise<{ ok: boolean; error?: string }> => {
+      const res = await apiConversations.update(id, { isPinned });
+      if (handleUnauthorizedResponse(res)) return { ok: false, error: 'Session expired.' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Could not update pin state.' };
+      }
+      setConversations((prev) =>
+        sortConversationsList(
+          prev.map((c) =>
+            c.id === id
+              ? {
+                  ...c,
+                  ...(data.conversation || {}),
+                  isPinned,
+                }
+              : c
+          )
+        )
+      );
+      return { ok: true };
+    },
+    []
+  );
+
+  const shareConversation = useCallback(
+    async (
+      id: string,
+      regenerate = false
+    ): Promise<{ shareUrl?: string; shareToken?: string; error?: string }> => {
+      const res = await apiConversations.share(id, regenerate);
+      if (handleUnauthorizedResponse(res)) return { error: 'Session expired.' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { error: data?.error || 'Unable to generate share link.' };
+      }
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                ...(data.conversation || {}),
+                isShared: true,
+                shareToken: data.shareToken || c.shareToken,
+              }
+            : c
+        )
+      );
+      return {
+        shareUrl: typeof data.shareUrl === 'string' ? data.shareUrl : undefined,
+        shareToken: typeof data.shareToken === 'string' ? data.shareToken : undefined,
+      };
+    },
+    []
+  );
+
+  const unshareConversation = useCallback(
+    async (id: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await apiConversations.unshare(id);
+      if (handleUnauthorizedResponse(res)) return { ok: false, error: 'Session expired.' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Unable to revoke share link.' };
+      }
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                ...(data.conversation || {}),
+                isShared: false,
+                shareToken: null,
+                sharedAt: null,
+              }
+            : c
+        )
+      );
+      return { ok: true };
+    },
+    []
+  );
+
+  const lockConversation = useCallback(
+    async (id: string, passcode: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await apiConversations.lock(id, passcode);
+      if (handleUnauthorizedResponse(res)) return { ok: false, error: 'Session expired.' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Failed to lock conversation.' };
+      }
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                ...(data.conversation || {}),
+                isLocked: true,
+                isUnlocked: false,
+                isShared: false,
+                shareToken: null,
+                messages: [],
+              }
+            : c
+        )
+      );
+      return { ok: true };
+    },
+    []
+  );
+
+  const unlockConversation = useCallback(
+    async (id: string, passcode: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await apiConversations.unlock(id, passcode);
+      if (handleUnauthorizedResponse(res)) return { ok: false, error: 'Session expired.' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Incorrect passcode.' };
+      }
+      const fetchedMessages = Array.isArray(data?.messages)
+        ? (data.messages as ChatMessageItem[])
+        : [];
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                ...(data.conversation || {}),
+                isLocked: true,
+                isUnlocked: true,
+                messages: fetchedMessages,
+              }
+            : c
+        )
+      );
+      setMessagesPaginationMap((prev) => ({
+        ...prev,
+        [id]: {
+          hasMore: Boolean(data?.pagination?.hasMore),
+          nextCursor: data?.pagination?.nextCursor || null,
+        },
+      }));
+      return { ok: true };
+    },
+    []
+  );
+
+  const relockConversation = useCallback(
+    async (id: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await apiConversations.relock(id);
+      if (handleUnauthorizedResponse(res)) return { ok: false, error: 'Session expired.' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Failed to re-lock conversation.' };
+      }
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                ...(data.conversation || {}),
+                isLocked: true,
+                isUnlocked: false,
+                messages: [],
+              }
+            : c
+        )
+      );
+      return { ok: true };
+    },
+    []
+  );
+
+  const removeConversationLock = useCallback(
+    async (id: string, passcode: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await apiConversations.removeLock(id, passcode);
+      if (handleUnauthorizedResponse(res)) return { ok: false, error: 'Session expired.' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Incorrect passcode.' };
+      }
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                ...(data.conversation || {}),
+                isLocked: false,
+                isUnlocked: true,
+              }
+            : c
+        )
+      );
+      return { ok: true };
+    },
+    []
+  );
+
+  const createProject = useCallback(
+    async (name: string, description = ''): Promise<{ project?: ProjectItem; error?: string }> => {
+      const trimmed = name.trim();
+      if (!trimmed) return { error: 'Project name is required.' };
+      const res = await apiProjects.create({ name: trimmed, description });
+      if (handleUnauthorizedResponse(res)) return { error: 'Session expired.' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.project) {
+        return { error: data?.error || 'Unable to create project.' };
+      }
+      const created = data.project as ProjectItem;
+      setProjects((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+      return { project: created };
+    },
+    []
+  );
+
+  const moveConversationToProject = useCallback(
+    async (id: string, projectId: string | null): Promise<{ ok: boolean; error?: string }> => {
+      const res = await apiConversations.update(id, { projectId });
+      if (handleUnauthorizedResponse(res)) return { ok: false, error: 'Session expired.' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Unable to move conversation to project.' };
+      }
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                ...(data.conversation || {}),
+                projectId: data.conversation?.projectId ?? projectId,
+                projectName: data.conversation?.projectName ?? null,
+              }
+            : c
+        )
+      );
+      void refreshProjects();
+      return { ok: true };
+    },
+    [refreshProjects]
+  );
 
   const archiveConversation = useCallback(
     async (id: string, isArchived: boolean) => {
@@ -875,14 +1172,26 @@ export function useChat(options?: UseChatOptions) {
     []
   );
 
-  // Send message backed by MongoDB persistence
+  // Send message backed by MongoDB persistence + multimodal attachment uploads
   const sendMessage = useCallback(
     async (
       text: string,
-      overrideTarget?: { provider: AiProvider; model: string; mode?: ChatMode }
+      overrideTarget?: { provider: AiProvider; model: string; mode?: ChatMode },
+      attachmentFiles?: File[],
+      existingAttachments?: ChatAttachment[]
     ) => {
       const trimmedText = text.trim();
-      if (!trimmedText || isLoading || isSendingRef.current) return;
+      const hasFilesToUpload = Array.isArray(attachmentFiles) && attachmentFiles.length > 0;
+      const hasExistingAttachments =
+        Array.isArray(existingAttachments) && existingAttachments.length > 0;
+
+      if (
+        (!trimmedText && !hasFilesToUpload && !hasExistingAttachments) ||
+        isLoading ||
+        isSendingRef.current
+      ) {
+        return;
+      }
       isSendingRef.current = true;
 
       const currentConversations = conversationsRef.current;
@@ -895,13 +1204,170 @@ export function useChat(options?: UseChatOptions) {
       const targetMode: ChatMode =
         overrideTarget?.mode ?? currentActiveConv?.chatMode ?? defaultChatMode;
 
+      const modelMeta =
+        models.find((m) => m.provider === targetProvider && m.model === targetModel) ||
+        models.find((m) => m.provider === targetProvider);
+      const modelSupportsVision = modelMeta?.capabilities
+        ? modelMeta.capabilities.supportsVision
+        : !(targetProvider === 'groq' || /^g[ae]mma3:1b/i.test(targetModel));
+
+      const hasPendingImageFile =
+        (attachmentFiles || []).some((f) => {
+          const lower = f.name.toLowerCase();
+          return (
+            f.type.startsWith('image/') ||
+            lower.endsWith('.png') ||
+            lower.endsWith('.jpg') ||
+            lower.endsWith('.jpeg') ||
+            lower.endsWith('.webp')
+          );
+        }) || (existingAttachments || []).some((a) => a.kind === 'image');
+
+      const userMessageId = generateId('msg_user');
+      const localPreviewUrls: string[] = [];
+      const optimisticAttachments: ChatAttachment[] = hasExistingAttachments
+        ? existingAttachments
+        : (attachmentFiles || []).map((file, idx) => {
+            const isImg =
+              file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name);
+            const url = isImg ? URL.createObjectURL(file) : '';
+            if (url) localPreviewUrls.push(url);
+            return {
+              id: `pending_${userMessageId}_${idx}`,
+              name: file.name,
+              kind: isImg
+                ? 'image'
+                : /\.(pdf|txt|md|markdown|csv|tsv|log)$/i.test(file.name)
+                  ? 'document'
+                  : 'code',
+              mimeType: file.type || 'application/octet-stream',
+              size: file.size,
+              url,
+            };
+          });
+
+      const effectivePrompt =
+        trimmedText ||
+        (hasPendingImageFile
+          ? 'Please analyze the attached image(s).'
+          : 'Please analyze the attached file(s).');
+
+      // Block image requests immediately when selected model does not support vision
+      if (hasPendingImageFile && !modelSupportsVision) {
+        localPreviewUrls.forEach((u) => URL.revokeObjectURL(u));
+        isSendingRef.current = false;
+        const errId = generateId('msg_vision_err');
+        const rejectionMsg: ChatMessageItem = {
+          id: errId,
+          role: 'assistant',
+          content:
+            'This model does not support image analysis. Please select a vision-capable model.',
+          createdAt: Date.now(),
+          status: 'error',
+          provider: targetProvider,
+          model: targetModel,
+          mode: targetMode,
+          isNew: true,
+        };
+        if (activeConversationId && currentConversations.some((c) => c.id === activeConversationId)) {
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === activeConversationId
+                ? { ...c, messages: [...c.messages, rejectionMsg], updatedAt: Date.now() }
+                : c
+            )
+          );
+        }
+        return;
+      }
+
+      let uploadedAttachments: ChatAttachment[] = existingAttachments || [];
+      if (hasFilesToUpload) {
+        try {
+          const uploadRes = await apiAttachments.upload(
+            attachmentFiles,
+            activeConversationId && currentConversations.some((c) => c.id === activeConversationId)
+              ? activeConversationId
+              : null
+          );
+          if (handleUnauthorizedResponse(uploadRes)) {
+            localPreviewUrls.forEach((u) => URL.revokeObjectURL(u));
+            isSendingRef.current = false;
+            return;
+          }
+          const uploadJson = await uploadRes.json().catch(() => ({}));
+          if (!uploadRes.ok || !Array.isArray(uploadJson?.attachments)) {
+            throw new Error(
+              uploadJson?.error || 'Unable to process this image. Please upload it again.'
+            );
+          }
+          uploadedAttachments = uploadJson.attachments as ChatAttachment[];
+        } catch (uploadErr) {
+          localPreviewUrls.forEach((u) => URL.revokeObjectURL(u));
+          isSendingRef.current = false;
+          const uploadErrMsg =
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : 'Unable to process this image. Please upload it again.';
+          const errMessage: ChatMessageItem = {
+            id: generateId('msg_upload_err'),
+            role: 'assistant',
+            content: cleanDisplayError(uploadErrMsg),
+            createdAt: Date.now(),
+            status: 'error',
+            provider: targetProvider,
+            model: targetModel,
+            mode: targetMode,
+            isNew: true,
+          };
+          if (
+            activeConversationId &&
+            currentConversations.some((c) => c.id === activeConversationId)
+          ) {
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === activeConversationId
+                  ? { ...c, messages: [...c.messages, errMessage], updatedAt: Date.now() }
+                  : c
+              )
+            );
+          } else {
+            const tempId = generateId('temp_err');
+            setConversations((prev) => [
+              {
+                id: tempId,
+                title: generateConversationTitle(effectivePrompt),
+                messages: [errMessage],
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+                selectedProvider: targetProvider,
+                selectedModel: targetModel,
+                chatMode: targetMode,
+              },
+              ...prev,
+            ]);
+            setActiveConversationId(tempId);
+          }
+          return;
+        } finally {
+          localPreviewUrls.forEach((u) => URL.revokeObjectURL(u));
+        }
+      }
+
+      const finalUserAttachments =
+        uploadedAttachments.length > 0 ? uploadedAttachments : optimisticAttachments;
+      const finalAttachmentIds = finalUserAttachments
+        .map((a) => a.id)
+        .filter((id) => id && !id.startsWith('pending_'));
+
       const userMessage: ChatMessageItem = {
-        id: generateId('msg_user'),
+        id: userMessageId,
         role: 'user',
-        content: trimmedText,
+        content: effectivePrompt,
         createdAt: Date.now(),
         status: 'complete',
         mode: targetMode,
+        ...(finalUserAttachments.length > 0 ? { attachments: finalUserAttachments } : {}),
         isNew: true,
       };
 
@@ -910,7 +1376,7 @@ export function useChat(options?: UseChatOptions) {
 
       // Ensure a persistent MongoDB Conversation exists first
       if (!targetId || !currentConversations.some((c) => c.id === targetId)) {
-        const autoTitle = generateConversationTitle(trimmedText);
+        const autoTitle = generateConversationTitle(effectivePrompt);
         try {
           const createRes = await apiConversations.create({
             title: autoTitle,
@@ -941,7 +1407,13 @@ export function useChat(options?: UseChatOptions) {
           };
 
           targetId = newId;
-          historyToSend = [{ role: 'user', content: trimmedText }];
+          historyToSend = [
+            {
+              role: 'user',
+              content: effectivePrompt,
+              ...(finalAttachmentIds.length > 0 ? { attachmentIds: finalAttachmentIds } : {}),
+            },
+          ];
           setConversations((prev) => [newConversation, ...prev]);
           setActiveConversationId(newId);
         } catch (createErr) {
@@ -979,9 +1451,26 @@ export function useChat(options?: UseChatOptions) {
         const currentMessages = currentActiveConv ? currentActiveConv.messages : [];
         historyToSend = [
           ...currentMessages
-            .filter((m) => m.status !== 'error' && m.content.trim() !== '')
-            .map((m) => ({ role: m.role, content: m.content })),
-          { role: 'user', content: trimmedText },
+            .filter(
+              (m) =>
+                m.status !== 'error' &&
+                (m.content.trim() !== '' || (m.attachments && m.attachments.length > 0))
+            )
+            .map((m) => {
+              const attIds = (m.attachments || [])
+                .map((a) => a.id)
+                .filter((id) => id && !id.startsWith('pending_'));
+              return {
+                role: m.role,
+                content: m.content,
+                ...(attIds.length > 0 ? { attachmentIds: attIds } : {}),
+              };
+            }),
+          {
+            role: 'user',
+            content: effectivePrompt,
+            ...(finalAttachmentIds.length > 0 ? { attachmentIds: finalAttachmentIds } : {}),
+          },
         ];
 
         setConversations((prev) =>
@@ -1239,6 +1728,7 @@ export function useChat(options?: UseChatOptions) {
       defaultProvider,
       defaultModel,
       defaultChatMode,
+      models,
       consumeAgentNdjsonStream,
     ]
   );
@@ -1355,6 +1845,7 @@ export function useChat(options?: UseChatOptions) {
     if (lastUserIndex === -1) return;
 
     const userPrompt = msgs[lastUserIndex].content;
+    const userAttachments = msgs[lastUserIndex].attachments;
     const cleanedMessages = msgs.slice(0, lastUserIndex);
 
     setConversations((prev) => {
@@ -1368,7 +1859,7 @@ export function useChat(options?: UseChatOptions) {
     });
 
     setTimeout(() => {
-      void sendMessage(userPrompt);
+      void sendMessage(userPrompt, undefined, undefined, userAttachments);
     }, 50);
   }, [activeConversationId, isLoading, sendMessage]);
 
@@ -1386,16 +1877,18 @@ export function useChat(options?: UseChatOptions) {
       if (targetIndex === -1) return;
 
       let userPrompt = '';
+      let userAttachments: ChatAttachment[] | undefined;
       let userIdx = -1;
       for (let i = targetIndex - 1; i >= 0; i--) {
         if (msgs[i].role === 'user') {
           userPrompt = msgs[i].content;
+          userAttachments = msgs[i].attachments;
           userIdx = i;
           break;
         }
       }
 
-      if (!userPrompt || userIdx === -1) return;
+      if ((!userPrompt && !userAttachments?.length) || userIdx === -1) return;
       const remainingMessages = msgs.slice(0, userIdx);
 
       setConversations((prev) => {
@@ -1409,7 +1902,7 @@ export function useChat(options?: UseChatOptions) {
       });
 
       setTimeout(() => {
-        void sendMessage(userPrompt);
+        void sendMessage(userPrompt, undefined, undefined, userAttachments);
       }, 50);
     },
     [activeConversationId, isLoading, sendMessage]
@@ -1451,6 +1944,7 @@ export function useChat(options?: UseChatOptions) {
     isLoadingOlderMessages,
     loadOlderMessages,
     models,
+    projects,
     isLoadingModels,
     selectedProvider,
     selectedModel,
@@ -1460,6 +1954,8 @@ export function useChat(options?: UseChatOptions) {
     selectChatMode,
     selectThemePreference,
     refreshModels,
+    refreshProjects,
+    createProject,
     sendMessage,
     approveAgentAction,
     stopGeneration,
@@ -1469,6 +1965,14 @@ export function useChat(options?: UseChatOptions) {
     startNewChat,
     selectConversation,
     renameConversation,
+    togglePinConversation,
+    shareConversation,
+    unshareConversation,
+    lockConversation,
+    unlockConversation,
+    relockConversation,
+    removeConversationLock,
+    moveConversationToProject,
     archiveConversation,
     deleteConversation,
     clearAllConversations,

@@ -138,7 +138,7 @@ export function AgentTimeline({
   if (!hasContent) return null;
 
   return (
-    <div className="mb-3 space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-3 yindra-surface">
+    <div className="mb-3 space-y-2.5 rounded-[20px] glass-surface-subtle p-3.5 yindra-surface">
       {/* Agent Status Strip */}
       <div className="flex items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 min-w-0">

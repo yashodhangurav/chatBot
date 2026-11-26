@@ -1,10 +1,35 @@
-import { getConfiguredModels, validateProviderAndModel } from './models.service.js';
+import {
+  buildOllamaModelDescriptor,
+  getConfiguredModels,
+  getModelCapabilities,
+  validateProviderAndModel,
+} from './models.service.js';
 import { streamGeminiResponse } from './gemini.service.js';
 import { streamGroqResponse } from './groq.service.js';
-import { checkOllamaAvailability, streamOllamaResponse } from './ollama.service.js';
+import { checkOllamaAvailability, fetchAndCacheOllamaCapabilities, streamOllamaResponse } from './ollama.service.js';
+
+export async function getEffectiveModelCapabilities(provider, model) {
+  if (provider === 'ollama') {
+    await fetchAndCacheOllamaCapabilities([model]);
+  }
+  return getModelCapabilities(provider, model);
+}
 
 export async function executeProviderStream(request) {
   const { provider, model } = validateProviderAndModel(request.provider, request.model);
+
+  const capabilities = await getEffectiveModelCapabilities(provider, model);
+  const hasAnyImages = (request.messages || []).some(
+    (m) => Array.isArray(m?.resolvedImages) && m.resolvedImages.length > 0
+  );
+
+  if (hasAnyImages && !capabilities.supportsImages) {
+    const err = new Error(
+      'This model does not support image analysis. Please select a vision-capable model.'
+    );
+    err.statusCode = 400;
+    throw err;
+  }
 
   const options = {
     model,
@@ -24,15 +49,28 @@ export async function executeProviderStream(request) {
 }
 
 export async function getAvailableModelsStatus() {
+  const ollamaCheck = await checkOllamaAvailability();
   const configured = getConfiguredModels();
   const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim() !== '');
   const hasGroqKey = Boolean(process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.trim() !== '');
-  const ollamaCheck = await checkOllamaAvailability();
 
-  return configured.map((item) => {
+  const installedByName = new Map();
+  const seenDigests = new Set();
+
+  for (const m of ollamaCheck.installedModels || []) {
+    const tag = String(m?.name || m?.model || '').trim();
+    if (tag) {
+      installedByName.set(tag, m);
+    }
+  }
+
+  const results = configured.map((item) => {
+    const capabilities = getModelCapabilities(item.provider, item.model);
+
     if (item.provider === 'gemini') {
       return {
         ...item,
+        capabilities,
         status: hasGeminiKey ? 'available' : 'not_configured',
         statusMessage: hasGeminiKey ? 'API configured' : 'Missing GEMINI_API_KEY',
       };
@@ -41,15 +79,56 @@ export async function getAvailableModelsStatus() {
     if (item.provider === 'groq') {
       return {
         ...item,
+        capabilities,
         status: hasGroqKey ? 'available' : 'not_configured',
         statusMessage: hasGroqKey ? 'API configured' : 'Missing GROQ_API_KEY',
       };
     }
 
+    const installedMeta = installedByName.get(item.model);
+    if (installedMeta?.digest) {
+      seenDigests.add(installedMeta.digest);
+    }
+
+    if (ollamaCheck.status === 'offline') {
+      return {
+        ...item,
+        capabilities,
+        status: 'offline',
+        statusMessage: ollamaCheck.message,
+      };
+    }
+
+    if (!installedMeta) {
+      return {
+        ...item,
+        capabilities,
+        status: 'not_configured',
+        statusMessage: `Ollama is running, but model '${item.model}' was not found in 'ollama list'.`,
+      };
+    }
+
     return {
       ...item,
-      status: ollamaCheck.status,
-      statusMessage: ollamaCheck.message,
+      capabilities,
+      status: 'available',
+      statusMessage: `Connected to local Ollama (${item.model})`,
     };
   });
+
+  // Automatically expose any additional pulled local Ollama models (ignoring exact digest aliases)
+  for (const [tag, meta] of installedByName.entries()) {
+    const alreadyListed = results.some((r) => r.provider === 'ollama' && r.model === tag);
+    if (alreadyListed) continue;
+    if (meta?.digest && seenDigests.has(meta.digest)) continue;
+    if (meta?.digest) seenDigests.add(meta.digest);
+
+    results.push({
+      ...buildOllamaModelDescriptor(tag),
+      status: 'available',
+      statusMessage: `Connected to local Ollama (${tag})`,
+    });
+  }
+
+  return results;
 }

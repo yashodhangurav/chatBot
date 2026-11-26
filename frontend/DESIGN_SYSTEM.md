@@ -1,94 +1,46 @@
-# YINDRA Design System
+# YINDRA Design System — Apple Liquid Glass
 
-YINDRA combines Apple's disciplined precision, ChatGPT's distraction-free conversational clarity, and BeeBot's balanced spatial hierarchy while keeping YINDRA's monochrome owl brand strictly intact.
-
----
-
-## 1. Brand Identity
-- **Name**: `YINDRA`
-- **Logo Assets**:
-  - Full emblem (`owl + YINDRA + PROGRAMMING CHATBOT`): `/images/yindra-logo.png`
-  - Compact owl mark: `/images/yindra-owl.png`
-  - Browser favicon (`owl` square tile): `/images/yindra-favicon.png`, `/favicon.ico`
-- **Rules**:
-  - Never apply rainbow colors, neon glows, or gradient fills to the logo.
-  - Keep original aspect ratios (`object-contain`).
-  - Invert smoothly via `dark:invert` in dark surfaces so strokes remain crisp black-on-light and white-on-dark.
+YINDRA uses an Apple macOS / visionOS-inspired **Liquid Glass** design language paired with ChatGPT's reading clarity and YINDRA's monochrome owl identity.
 
 ---
 
-## 2. Color Tokens (`src/styles/design-tokens.css`)
-
-### Light Theme
-| Role | Token | Hex / Value |
-| --- | --- | --- |
-| Primary background | `--bg-primary` | `#FFFFFF` |
-| Sidebar background | `--bg-sidebar` | `#F7F8FA` |
-| Secondary surface | `--bg-secondary` | `#EEF0F3` |
-| Input surface | `--bg-input` | `#F4F5F7` |
-| Primary text | `--text-primary` | `#171B1D` |
-| Secondary text | `--text-secondary` | `#585F62` |
-| Muted slate text | `--text-muted` | `#A0AEBC` |
-| Subtle border | `--border-subtle` | `#E5E7EB` |
-| Restrained lavender accent | `--accent-lavender` | `#A4AAF4` |
-| Interactive indigo accent | `--accent-primary` | `#383DE7` |
-| Interactive periwinkle accent | `--accent-blue` | `#7395E6` |
-| Semantic danger | `--danger` | `#D93B43` |
-
-### Dark Theme
-| Role | Token | Hex / Value |
-| --- | --- | --- |
-| Primary background | `--bg-primary` | `#212121` |
-| Sidebar background | `--bg-sidebar` | `#171717` |
-| Secondary surface | `--bg-secondary` | `#262626` |
-| Input surface | `--bg-input` | `#303030` |
-| Primary text | `--text-primary` | `#FFFFFF` |
-| Secondary text | `--text-secondary` | `#A0A0A0` |
-| Muted slate text | `--text-muted` | `#757C84` |
-| Subtle border | `--border-subtle` | `#3A3A3A` |
-| Restrained lavender accent | `--accent-lavender` | `#A4AAF4` |
-| Interactive periwinkle accent | `--accent-primary` | `#7395E6` |
-| Semantic danger | `--danger` | `#E05259` |
+## 1. Visual Philosophy
+- Translucent frosted glass structural containers (`backdrop-filter: blur(30px) saturate(185%)` with `-webkit-backdrop-filter` and opaque fallbacks) layered with diagonal glossy specular sheen gradients (`--glass-gloss-sheen*`) and multi-rim inset reflections (`--glass-highlight-inset`), plus `.glass-gloss-pill` for interactive capsules.
+- Warm ivory ambient canvas in Light Mode (`#F3F1EC`) and deep neutral charcoal obsidian canvas in Dark Mode (`#141517`).
+- Thin crisp glass borders (`rgba(255, 255, 255, 0.78)` light / `rgba(255, 255, 255, 0.14)` dark) plus soft top specular inset highlights and ambient shadows.
+- Restrained near-black / charcoal ink (`#16171A` light / `#F5F5F7` dark) — avoid bright neon colors, loud purple/blue overuse, heavy dark shadows, or emoji navigation.
+- **Performance rule**: Apply `backdrop-filter` selectively to structural floating glass layers (sidebar, floating header bar, prompt composer, cards, popovers, and modals) — never on every individual message row.
 
 ---
 
-## 3. Typography
-- **UI Sans**: `var(--font-sans)` (`Inter`, system UI fallbacks)
-- **Code & Technical Meta**: `var(--font-mono)` (`JetBrains Mono`, monospace fallbacks)
-- **Scale**:
-  - Page heading: `1.25rem` (`text-xl`), `font-semibold`, `tracking-tight`
-  - Section heading: `0.875rem` (`text-sm`), `font-semibold`
-  - Body / chat prose: `0.875rem` (`text-sm`), `leading-relaxed`
-  - Technical labels / badges / timestamps: `0.6875rem`–`0.75rem`, `font-mono`
+## 2. Color & Glass Tokens (`src/styles/design-tokens.css`)
+- Canvas & Ink: `--canvas-bg`, `--canvas-gradient`, `--text-primary`, `--text-secondary`, `--text-muted`
+- Glass Layers: `--glass-surface`, `--glass-surface-elevated`, `--glass-surface-subtle`, `--glass-active`, `--glass-hover`, `--glass-border`, `--glass-divider`, `--glass-highlight-inset`
+- Glass Blur: `--blur-main` (`28px`), `--blur-secondary` (`18px`), `--glass-fallback`
+- Monochrome Actions & Semantic Status: `--accent-primary`, `--accent-contrast`, `--danger`, `--status-online`, `--status-warning`
+- Dual-Theme Code Blocks: `--code-bg`, `--code-header-bg`, `--code-border`, `--code-text`, `--token-*`
 
 ---
 
-## 4. Spacing, Radii & Elevation
-- **Content Measure**: Chat thread & composer max-width `max-w-3xl` (`768px`), centered with generous horizontal breathing room.
-- **Border Radii**:
-  - Controls / inputs / sidebar rows: `8px` (`rounded-lg`, `--radius-md`)
-  - Cards / dialogs / code blocks / user bubbles: `12px`–`16px` (`rounded-xl` / `rounded-2xl`, `--radius-lg` / `--radius-xl`)
-  - Thinking dots / status dots: `9999px` (`--radius-full`)
-- **Shadows**: Whisper-light in Light Mode (`--shadow-xs` to `--shadow-popover`), border-defined in Dark Mode so containers remain legible without muddy blurs.
-- **Focus States**: All interactive controls use `--focus-ring` (`2px` restrained lavender/blue halo) via `focus-visible`.
+## 3. Typography & Radii
+- **UI Sans**: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, system-ui, sans-serif`
+- **Code & Technical Mono**: `ui-monospace, "SF Mono", JetBrains Mono, monospace`
+- **Radius Hierarchy**:
+  - Small controls: `12px` (`--radius-sm`)
+  - Buttons / chips: `14px`–`18px` (`--radius-btn`, `--radius-pill`)
+  - Cards / dialogs: `22px` (`--radius-card`)
+  - Floating composer / panels: `26px` (`--radius-floating`)
+  - Floating glass sidebar: `30px` (`--radius-sidebar`)
 
 ---
 
-## 5. Motion & Accessibility
-- **Timing Curves**:
-  - Entrances: `--ease-apple` (`cubic-bezier(0.22, 1, 0.36, 1)`), `180ms`–`260ms`
-  - Tactile button press (`.yindra-press`): `scale(0.97)` over `120ms`
-- **Rules**:
-  - Animate only GPU-friendly `opacity` and `transform` (plus smooth `background-color` / `border-color` / `color` theme transitions).
-  - Never animate already-loaded conversation history rows when switching chats or hydrating.
-  - `@media (prefers-reduced-motion: reduce)` disables non-essential motion, ripples, and smooth scroll immediately.
+## 4. Reusable Glass Primitives (`src/components/glass/`)
+- Structural & Interactive Primitives: `GlassCard`, `GlassButton`, `GlassInput`, `GlassSearch`, `GlassDropdown`, `GlassPopover`, `GlassModal`, `GlassTabs`, `GlassToggle`, `GlassTooltip`, `GlassToast`, `GlassLoader`
+- Application Components: `GlassSidebar` (`ChatSidebar`), `GlassComposer` (`ChatInput`), `GlassModelSelector` (`ModelSelector`), `GlassMessage` (`ChatMessage`)
 
 ---
 
-## 6. Theme & SSR Hydration Architecture
+## 5. Theme & Accessibility
 - Centralized provider: `src/components/providers/ThemeProvider.tsx` (`light` | `dark` | `system`) persisted under `localStorage["yindra_theme"]`.
-- Tailwind v4 uses `@custom-variant dark (&:where(.dark, .dark *));` so `dark:*` utilities and CSS custom properties stay synchronized in Light, Dark, and OS-following System modes.
-- Pre-hydration script in `RootLayout` `<head>` sets `.dark` on `<html>` before first paint.
-- **SSR Compatibility**:
-  - Do not branch initial component DOM tree structure on `typeof window`, `localStorage`, or non-deterministic locale dates during first render.
-  - Guard client-only UI indicators (theme icons, local timestamps) with post-mount effects so server HTML and first-pass client DOM match identically.
+- Respect `@media (prefers-reduced-motion: reduce)` across all transitions, blurs, ripples, and spring animations.
+- Preserve deterministic SSR / client hydration (`suppressHydrationWarning` strictly on `<html>` and `<body>` for theme class and browser extensions; zero `typeof window` or locale-date mismatches inside components).

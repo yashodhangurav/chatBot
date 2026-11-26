@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useRef, useEffect } from 'react';
-import { X, Volume2, Sliders, Check } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import React from 'react';
+import { X, Volume2, Sliders } from 'lucide-react';
 import { SpeechLanguage } from '@/hooks/useSpeechRecognition';
+import { GlassButton, GlassPopover, GlassTabs, GlassToggle } from '@/components/glass';
 
 export interface VoiceSettingsPopoverProps {
   isOpen: boolean;
@@ -37,32 +37,6 @@ export function VoiceSettingsPopover({
   onToggleAutoSpeak,
   onTestVoice,
 }: VoiceSettingsPopoverProps) {
-  const popoverRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-
-    const handleClickOutside = (e: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handleClickOutside);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
   const hasIndianVoiceOnDevice = voices.some((v) => {
     const lang = v.lang.replace('_', '-').toLowerCase();
     return lang.startsWith('en-in');
@@ -71,12 +45,13 @@ export function VoiceSettingsPopover({
   const testPhrase = 'Hello! I am your AI assistant. How can I help you today?';
 
   return (
-    <div
-      ref={popoverRef}
-      className="yindra-popover-enter absolute top-14 right-3 z-40 w-[330px] sm:w-[360px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-popover)] p-4 text-xs yindra-surface select-none"
+    <GlassPopover
+      isOpen={isOpen}
+      onClose={onClose}
+      className="absolute top-16 right-3 z-40 w-[330px] sm:w-[360px] p-4 text-xs select-none"
     >
-      {/* Popover Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
+      {/* Header */}
+      <div className="flex items-center justify-between pb-3 border-b border-[var(--glass-divider)]">
         <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
           <Sliders className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
           <span>Voice Settings</span>
@@ -86,49 +61,29 @@ export function VoiceSettingsPopover({
           onClick={onClose}
           aria-label="Close voice settings"
           title="Close voice settings"
-          className="yindra-press p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="yindra-press p-1 rounded-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-hover)] cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
       <div className="py-3 space-y-4">
-        {/* 1. Input Language Section */}
         <div>
           <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)] mb-1.5">
             Input Language (Speech-to-Text)
           </label>
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={() => onChangeInputLanguage('en-IN')}
-              className={cn(
-                'yindra-press flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium cursor-pointer',
-                inputLanguage === 'en-IN'
-                  ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              {inputLanguage === 'en-IN' && <Check className="w-3 h-3 text-[var(--status-online)]" />}
-              <span>English (India)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeInputLanguage('hi-IN')}
-              className={cn(
-                'yindra-press flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium cursor-pointer',
-                inputLanguage === 'hi-IN'
-                  ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              {inputLanguage === 'hi-IN' && <Check className="w-3 h-3 text-[var(--status-online)]" />}
-              <span>Hindi (India)</span>
-            </button>
-          </div>
+          <GlassTabs<SpeechLanguage>
+            className="w-full"
+            ariaLabel="Speech input language"
+            value={inputLanguage}
+            onChange={onChangeInputLanguage}
+            items={[
+              { value: 'en-IN', label: 'English (India)' },
+              { value: 'hi-IN', label: 'Hindi (India)' },
+            ]}
+          />
         </div>
 
-        {/* 2. Output Voice Section */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
@@ -148,7 +103,7 @@ export function VoiceSettingsPopover({
                 const found = voices.find((v) => v.name === e.target.value);
                 if (found) onSelectVoice(found);
               }}
-              className="yindra-focus w-full text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2 text-[var(--text-primary)] cursor-pointer"
+              className="yindra-focus w-full text-xs rounded-[12px] border border-[var(--glass-border)] bg-[var(--glass-surface-subtle)] p-2 text-[var(--text-primary)] cursor-pointer"
             >
               {voices.map((v) => {
                 const isEnIn = v.lang.replace('_', '-').toLowerCase().startsWith('en-in');
@@ -180,7 +135,6 @@ export function VoiceSettingsPopover({
           </div>
         </div>
 
-        {/* 3. Speech Speed Slider */}
         <div>
           <div className="flex items-center justify-between text-xs text-[var(--text-primary)] mb-1">
             <span className="font-medium">Speech Speed</span>
@@ -204,44 +158,32 @@ export function VoiceSettingsPopover({
           </div>
         </div>
 
-        {/* 4. Auto-speak Switch */}
-        <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+        <div className="flex items-center justify-between pt-2 border-t border-[var(--glass-divider)]">
           <div>
             <p className="font-medium text-[var(--text-primary)]">Auto-speak</p>
             <p className="text-[11px] text-[var(--text-secondary)]">
               Read responses aloud when complete
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onToggleAutoSpeak}
-            aria-label="Toggle auto-speak"
-            className={cn(
-              'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
-              autoSpeak ? 'bg-[var(--accent-primary)]' : 'bg-[var(--bg-active)]'
-            )}
-          >
-            <span
-              className={cn(
-                'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out',
-                autoSpeak ? 'translate-x-4' : 'translate-x-0'
-              )}
-            />
-          </button>
+          <GlassToggle
+            checked={autoSpeak}
+            onChange={onToggleAutoSpeak}
+            ariaLabel="Toggle auto-speak"
+          />
         </div>
 
-        {/* 5. Test Voice Button */}
-        <div className="pt-2 border-t border-[var(--border-subtle)]">
-          <button
-            type="button"
+        <div className="pt-2 border-t border-[var(--glass-divider)]">
+          <GlassButton
+            variant="glass"
+            size="sm"
             onClick={() => onTestVoice(testPhrase)}
-            className="yindra-press w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+            className="w-full"
           >
             <Volume2 className="w-3.5 h-3.5" />
             <span>Test Voice</span>
-          </button>
+          </GlassButton>
         </div>
       </div>
-    </div>
+    </GlassPopover>
   );
 }

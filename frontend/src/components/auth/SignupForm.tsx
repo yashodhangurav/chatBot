@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Loader2, ArrowRight, Check, Circle } from 'lucide-react';
 import { AuthCardShell } from '@/components/auth/AuthCardShell';
-import { Button } from '@/components/ui/button';
+import { GlassButton, GlassInput, GlassToast } from '@/components/glass';
 import { apiAuth, ApiClientError } from '@/lib/api/client';
 
 export function SignupForm() {
@@ -75,7 +75,7 @@ export function SignupForm() {
           Already have an account?{' '}
           <Link
             href="/login"
-            className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:text-[var(--accent-primary)] dark:hover:text-[var(--accent-lavender)]"
+            className="font-semibold text-[var(--text-primary)] underline underline-offset-4 hover:opacity-75"
           >
             Sign in
           </Link>
@@ -83,14 +83,7 @@ export function SignupForm() {
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
-          >
-            {error}
-          </div>
-        )}
+        {error && <GlassToast tone="danger">{error}</GlassToast>}
 
         <div>
           <label
@@ -99,7 +92,7 @@ export function SignupForm() {
           >
             Full name
           </label>
-          <input
+          <GlassInput
             id="signup-name"
             type="text"
             autoComplete="name"
@@ -109,7 +102,6 @@ export function SignupForm() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Alex Rivera"
-            className="yindra-focus w-full h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
           />
         </div>
 
@@ -120,7 +112,7 @@ export function SignupForm() {
           >
             Email address
           </label>
-          <input
+          <GlassInput
             id="signup-email"
             type="email"
             autoComplete="email"
@@ -128,7 +120,6 @@ export function SignupForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="developer@example.com"
-            className="yindra-focus w-full h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
           />
         </div>
 
@@ -140,7 +131,7 @@ export function SignupForm() {
             Password
           </label>
           <div className="relative">
-            <input
+            <GlassInput
               id="signup-password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
@@ -148,7 +139,7 @@ export function SignupForm() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimum 12 characters"
-              className="yindra-focus w-full h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] pl-3 pr-10 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+              className="pr-10"
             />
             <button
               type="button"
@@ -165,9 +156,7 @@ export function SignupForm() {
               <li
                 key={check.label}
                 className={`flex items-center gap-1.5 text-[11px] ${
-                  check.met
-                    ? 'text-[var(--status-online)]'
-                    : 'text-[var(--text-secondary)]'
+                  check.met ? 'text-[var(--status-online)]' : 'text-[var(--text-secondary)]'
                 }`}
               >
                 {check.met ? (
@@ -188,7 +177,7 @@ export function SignupForm() {
           >
             Confirm password
           </label>
-          <input
+          <GlassInput
             id="signup-confirm"
             type={showPassword ? 'text' : 'password'}
             autoComplete="new-password"
@@ -196,28 +185,28 @@ export function SignupForm() {
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder="Re-enter your password"
-            className="yindra-focus w-full h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
           />
         </div>
 
-        <Button
+        <GlassButton
           type="submit"
           variant="primary"
+          size="lg"
           disabled={isSubmitting}
-          className="w-full h-10 text-sm font-medium"
+          className="w-full font-semibold"
         >
           {isSubmitting ? (
             <>
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              Creating account...
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Creating account...</span>
             </>
           ) : (
             <>
-              Create account
-              <ArrowRight className="w-4 h-4 ml-2" />
+              <span>Create account</span>
+              <ArrowRight className="w-4 h-4" />
             </>
           )}
-        </Button>
+        </GlassButton>
       </form>
     </AuthCardShell>
   );

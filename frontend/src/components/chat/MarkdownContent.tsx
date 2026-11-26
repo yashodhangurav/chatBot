@@ -4,14 +4,20 @@ import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CodeBlock } from './CodeBlock';
+import { handleMarkdownSelectionCopy } from '@/lib/clipboard';
 
 interface MarkdownContentProps {
   content: string;
+  contentRef?: React.RefObject<HTMLDivElement | null>;
 }
 
-export function MarkdownContent({ content }: MarkdownContentProps) {
+export function MarkdownContent({ content, contentRef }: MarkdownContentProps) {
   return (
-    <div className="max-w-none text-sm leading-relaxed break-words text-[var(--text-primary)]">
+    <div
+      ref={contentRef}
+      onCopy={handleMarkdownSelectionCopy}
+      className="max-w-none text-sm leading-relaxed break-words text-[var(--text-primary)]"
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -85,14 +91,14 @@ export function MarkdownContent({ content }: MarkdownContentProps) {
           },
           blockquote({ children }) {
             return (
-              <blockquote className="border-l-2 border-[var(--accent-lavender)] pl-3.5 my-3 text-[var(--text-secondary)] italic">
+              <blockquote className="border-l-2 border-[var(--border-strong)] pl-3.5 my-3 text-[var(--text-secondary)] italic">
                 {children}
               </blockquote>
             );
           },
           table({ children }) {
             return (
-              <div className="my-4 overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]">
+              <div className="my-4 overflow-x-auto rounded-[16px] border border-[var(--code-border)] bg-[var(--code-bg)]">
                 <table className="w-full text-xs sm:text-sm text-left border-collapse">
                   {children}
                 </table>
@@ -101,7 +107,7 @@ export function MarkdownContent({ content }: MarkdownContentProps) {
           },
           thead({ children }) {
             return (
-              <thead className="bg-[var(--bg-sidebar)] text-[var(--text-primary)] border-b border-[var(--border-subtle)]">
+              <thead className="bg-[var(--code-header-bg)] text-[var(--text-primary)] border-b border-[var(--code-border)]">
                 {children}
               </thead>
             );

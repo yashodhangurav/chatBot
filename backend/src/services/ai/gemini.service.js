@@ -19,9 +19,14 @@ export function getGeminiClient() {
 
 export function formatConversationForGemini(messages) {
   const formatted = [];
-  const validMessages = (messages || []).filter(
-    (m) => m && typeof m.content === 'string' && m.content.trim() !== ''
-  );
+  const validMessages = (messages || []).filter((m) => {
+    if (!m) return false;
+    const hasText = typeof m.content === 'string' && m.content.trim() !== '';
+    const hasMedia =
+      (Array.isArray(m.resolvedImages) && m.resolvedImages.length > 0) ||
+      (Array.isArray(m.resolvedDocuments) && m.resolvedDocuments.length > 0);
+    return hasText || hasMedia;
+  });
 
   const firstUserIdx = validMessages.findIndex(
     (m) => m.role === 'user' || m.role === 'client'
@@ -33,11 +38,56 @@ export function formatConversationForGemini(messages) {
   const slice = validMessages.slice(firstUserIdx);
   for (const msg of slice) {
     const role = msg.role === 'model' || msg.role === 'assistant' ? 'model' : 'user';
+    const parts = [];
+
+    if (role === 'user' && Array.isArray(msg.resolvedImages)) {
+      for (const img of msg.resolvedImages) {
+        if (img?.base64 && img?.mimeType) {
+          parts.push({
+            inlineData: {
+              mimeType: img.mimeType,
+              data: img.base64,
+            },
+          });
+        }
+      }
+    }
+
+    if (role === 'user' && Array.isArray(msg.resolvedDocuments)) {
+      for (const doc of msg.resolvedDocuments) {
+        if (doc?.mimeType === 'application/pdf' && doc?.base64) {
+          parts.push({
+            inlineData: {
+              mimeType: 'application/pdf',
+              data: doc.base64,
+            },
+          });
+        }
+      }
+    }
+
+    if (typeof msg.content === 'string' && msg.content.trim() !== '') {
+      parts.push({ text: msg.content.trim() });
+    } else if (parts.length > 0) {
+      parts.push({ text: 'Please analyze the attached file(s).' });
+    }
+
+    if (parts.length === 0) continue;
+
     const last = formatted[formatted.length - 1];
+    if (parts.length === 1 && parts[0].text && typeof msg.content === 'string' && msg.content.trim() !== '') {
+      if (last && last.role === role) {
+        last.parts.push({ text: msg.content.trim() });
+      } else {
+        formatted.push({ role, parts: [{ text: msg.content.trim() }] });
+      }
+      continue;
+    }
+
     if (last && last.role === role) {
-      last.parts.push({ text: msg.content.trim() });
+      last.parts.push(...parts);
     } else {
-      formatted.push({ role, parts: [{ text: msg.content.trim() }] });
+      formatted.push({ role, parts });
     }
   }
 

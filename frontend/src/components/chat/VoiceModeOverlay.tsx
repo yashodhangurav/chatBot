@@ -232,15 +232,17 @@ export function VoiceModeOverlay({
       role="dialog"
       aria-modal="true"
       aria-label="YINDRA Voice Mode"
-      className="yindra-fade-enter fixed inset-0 z-50 flex flex-col justify-between bg-[var(--bg-primary)] text-[var(--text-primary)] p-6 md:p-10 select-none"
+      className="yindra-fade-enter yindra-canvas fixed inset-0 z-50 flex flex-col justify-between text-[var(--text-primary)] p-6 md:p-10 select-none"
     >
       {/* Top Header: Brand, Language Indicator & Exit Button */}
       <div className="flex items-center justify-between w-full max-w-3xl mx-auto">
         <div className="flex items-center gap-2.5">
-          <YindraLogo size={24} />
+          <div className="w-9 h-9 rounded-full glass-surface-elevated flex items-center justify-center flex-shrink-0">
+            <YindraLogo size={22} />
+          </div>
           <div className="flex items-center gap-2">
             <span className="font-semibold text-sm tracking-tight text-[var(--text-primary)]">YINDRA</span>
-            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] text-[var(--text-secondary)] uppercase">
+            <span className="font-mono text-[10px] px-2 py-0.5 rounded-full glass-surface-subtle text-[var(--text-secondary)] uppercase">
               Voice Mode
             </span>
           </div>
@@ -252,7 +254,7 @@ export function VoiceModeOverlay({
             type="button"
             onClick={handleToggleLanguage}
             title={`Active language: ${inputLanguage === 'hi-IN' ? 'Hindi (India)' : 'English (India)'}. Click to switch.`}
-            className="yindra-press flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+            className="yindra-press yindra-focus flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-surface hover:bg-[var(--glass-surface-elevated)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
           >
             <Languages className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
             <span>{inputLanguage === 'hi-IN' ? 'Hindi (India)' : 'English (India)'}</span>
@@ -265,7 +267,7 @@ export function VoiceModeOverlay({
             onClick={handleExit}
             aria-label="Exit Voice Mode"
             title="Exit Voice Mode (Esc)"
-            className="yindra-press p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            className="yindra-press yindra-focus p-2 rounded-full glass-surface text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-surface-elevated)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -277,24 +279,24 @@ export function VoiceModeOverlay({
         <div className="relative flex items-center justify-center my-6">
           {currentState === 'listening' && (
             <>
-              <div className="absolute w-44 h-44 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] animate-voice-ripple-1 pointer-events-none" />
-              <div className="absolute w-56 h-56 rounded-full border border-[var(--border-subtle)] animate-voice-ripple-2 pointer-events-none" />
+              <div className="absolute w-44 h-44 rounded-full border border-[var(--glass-border-strong)] bg-[var(--glass-surface-subtle)] backdrop-blur-md animate-voice-ripple-1 pointer-events-none" />
+              <div className="absolute w-56 h-56 rounded-full border border-[var(--glass-border)] animate-voice-ripple-2 pointer-events-none" />
             </>
           )}
 
           {currentState === 'speaking' && (
             <>
-              <div className="absolute w-48 h-48 rounded-full border border-[var(--accent-lavender)]/40 bg-[var(--accent-soft)] animate-voice-ripple-1 pointer-events-none" />
-              <div className="absolute w-60 h-60 rounded-full border border-[var(--border-subtle)] animate-voice-ripple-2 pointer-events-none" />
+              <div className="absolute w-48 h-48 rounded-full border border-[var(--glass-border-strong)] bg-[var(--glass-surface-subtle)] backdrop-blur-md animate-voice-ripple-1 pointer-events-none" />
+              <div className="absolute w-60 h-60 rounded-full border border-[var(--glass-border)] animate-voice-ripple-2 pointer-events-none" />
             </>
           )}
 
           {currentState === 'processing' && (
-            <div className="absolute w-40 h-40 rounded-full border-2 border-t-[var(--accent-primary)] border-r-[var(--border-subtle)] border-b-[var(--border-subtle)] border-l-[var(--border-subtle)] animate-spin pointer-events-none" />
+            <div className="absolute w-40 h-40 rounded-full border-2 border-t-[var(--accent-primary)] border-r-[var(--glass-border)] border-b-[var(--glass-border)] border-l-[var(--glass-border)] animate-spin pointer-events-none" />
           )}
 
           {currentState === 'error' && (
-            <div className="absolute w-36 h-36 rounded-full border border-[var(--danger-border)] bg-[var(--danger-soft)] pointer-events-none" />
+            <div className="absolute w-36 h-36 rounded-full border border-[var(--danger-border)] bg-[var(--danger-soft)] backdrop-blur-md pointer-events-none" />
           )}
 
           <button
@@ -310,23 +312,23 @@ export function VoiceModeOverlay({
                 : 'Click to start speaking'
             }
             className={cn(
-              'yindra-press relative z-10 flex items-center justify-center w-32 h-32 md:w-36 md:h-36 rounded-full transition-colors duration-200 cursor-pointer focus:outline-none border shadow-[var(--shadow-sm)]',
+              'yindra-press yindra-focus relative z-10 flex items-center justify-center w-32 h-32 md:w-36 md:h-36 rounded-full transition-all duration-200 cursor-pointer focus:outline-none',
               currentState === 'listening' &&
-                'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white',
+                'bg-[var(--accent-primary)] border border-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-[var(--shadow-glass-popover)]',
               currentState === 'speaking' &&
-                'bg-[var(--bg-secondary)] border-[var(--accent-border)] text-[var(--text-primary)]',
+                'glass-surface-elevated text-[var(--text-primary)]',
               currentState === 'processing' &&
-                'bg-[var(--bg-secondary)] border-[var(--border-subtle)] text-[var(--text-secondary)]',
+                'glass-surface-elevated text-[var(--text-secondary)]',
               currentState === 'error' &&
-                'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger-border)]',
+                'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)] backdrop-blur-xl shadow-[var(--shadow-glass-card)]',
               currentState === 'idle' &&
-                'bg-[var(--bg-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)]'
+                'glass-surface-elevated hover:bg-[var(--glass-active)] text-[var(--text-primary)]'
             )}
           >
             {currentState === 'listening' && (
               <div className="flex flex-col items-center gap-1">
-                <Mic className="w-9 h-9 text-white" />
-                <span className="text-[10px] font-mono uppercase tracking-wider text-white">
+                <Mic className="w-9 h-9 text-[var(--accent-contrast)]" />
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-contrast)]">
                   Tap to Send
                 </span>
               </div>
@@ -372,7 +374,7 @@ export function VoiceModeOverlay({
         {/* State Indicators */}
         <div className="h-8 flex items-center justify-center mb-4">
           {currentState === 'listening' && (
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--accent-border)] text-xs text-[var(--text-primary)]">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-surface-subtle text-xs text-[var(--text-primary)]">
               <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] animate-pulse" />
               <span>
                 Listening in {inputLanguage === 'hi-IN' ? 'Hindi' : 'English'}... Speak now
@@ -381,20 +383,20 @@ export function VoiceModeOverlay({
           )}
 
           {currentState === 'processing' && (
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-surface-subtle text-xs text-[var(--text-secondary)]">
               <span>YINDRA is processing your request...</span>
             </div>
           )}
 
           {currentState === 'speaking' && (
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-surface-subtle text-xs text-[var(--text-primary)]">
               <Volume2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span>YINDRA is speaking...</span>
             </div>
           )}
 
           {currentState === 'error' && (
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[var(--danger-soft)] border border-[var(--danger-border)] text-xs text-[var(--danger)]">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--danger-soft)] border border-[var(--danger-border)] backdrop-blur-md text-xs text-[var(--danger)]">
               <AlertCircle className="w-3.5 h-3.5" />
               <span className="truncate max-w-sm">{activeError || 'Something went wrong.'}</span>
             </div>
@@ -410,7 +412,7 @@ export function VoiceModeOverlay({
         {/* Transcripts Display Area */}
         <div className="w-full max-h-48 overflow-y-auto px-4 space-y-3 text-left">
           {(userTranscript || interimTranscript) && (
-            <div className="p-3.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-xs">
+            <div className="p-4 rounded-[20px] glass-surface text-xs">
               <span className="block font-mono text-[10px] uppercase text-[var(--text-secondary)] mb-1">
                 You said:
               </span>
@@ -421,8 +423,8 @@ export function VoiceModeOverlay({
           )}
 
           {latestAssistantMessage?.content && (
-            <div className="p-3.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-xs">
-              <span className="block font-mono text-[10px] uppercase text-[var(--accent-primary)] dark:text-[var(--accent-lavender)] mb-1">
+            <div className="p-4 rounded-[20px] glass-surface-elevated text-xs">
+              <span className="block font-mono text-[10px] uppercase text-[var(--text-secondary)] mb-1">
                 YINDRA:
               </span>
               <p className="text-[var(--text-primary)] text-sm leading-relaxed line-clamp-4">
@@ -434,12 +436,12 @@ export function VoiceModeOverlay({
       </div>
 
       {/* Bottom Action Controls */}
-      <div className="flex items-center justify-center gap-3 w-full max-w-md mx-auto pt-4 border-t border-[var(--border-subtle)]">
+      <div className="flex items-center justify-center gap-3 w-full max-w-md mx-auto pt-4 border-t border-[var(--glass-divider)]">
         {(isListening || isLoading || isSpeaking) && (
           <button
             type="button"
             onClick={handleStopConversation}
-            className="yindra-press flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--bg-secondary)] hover:bg-[var(--bg-active)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+            className="yindra-press yindra-focus flex items-center gap-1.5 px-4 py-2 rounded-full glass-surface hover:bg-[var(--glass-surface-elevated)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
           >
             <Square className="w-3.5 h-3.5 fill-current" />
             <span>Stop Conversation</span>
@@ -450,7 +452,7 @@ export function VoiceModeOverlay({
           <button
             type="button"
             onClick={handleSendCurrentTranscript}
-            className="yindra-press flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-xs font-medium text-white cursor-pointer"
+            className="yindra-press yindra-focus flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-xs font-medium text-[var(--accent-contrast)] shadow-[var(--shadow-glass-pill)] cursor-pointer"
           >
             <span>Send Now</span>
           </button>
@@ -460,7 +462,7 @@ export function VoiceModeOverlay({
           <button
             type="button"
             onClick={handleRetry}
-            className="yindra-press flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--danger)] hover:bg-[var(--danger-hover)] text-xs font-medium text-white cursor-pointer"
+            className="yindra-press yindra-focus flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--danger)] hover:bg-[var(--danger-hover)] text-xs font-medium text-white shadow-[var(--shadow-glass-pill)] cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Retry</span>
@@ -470,7 +472,7 @@ export function VoiceModeOverlay({
         <button
           type="button"
           onClick={handleExit}
-          className="yindra-press flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--bg-sidebar)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          className="yindra-press yindra-focus flex items-center gap-1.5 px-4 py-2 rounded-full glass-surface hover:bg-[var(--glass-surface-elevated)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
         >
           <span>Exit Voice Mode</span>
         </button>

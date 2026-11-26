@@ -20,7 +20,23 @@ function toGeminiContents(messages) {
     }
 
     if (msg.role === 'user') {
-      contents.push({ role: 'user', parts: [{ text: msg.content }] });
+      const parts = [];
+      if (Array.isArray(msg.resolvedImages)) {
+        for (const img of msg.resolvedImages) {
+          if (img?.base64 && img?.mimeType) {
+            parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
+          }
+        }
+      }
+      if (Array.isArray(msg.resolvedDocuments)) {
+        for (const doc of msg.resolvedDocuments) {
+          if (doc?.mimeType === 'application/pdf' && doc?.base64) {
+            parts.push({ inlineData: { mimeType: 'application/pdf', data: doc.base64 } });
+          }
+        }
+      }
+      parts.push({ text: msg.content || 'Please analyze the attached content.' });
+      contents.push({ role: 'user', parts });
       i++;
       continue;
     }
@@ -149,7 +165,23 @@ async function runGeminiAgentTurn(params) {
 function toGroqMessages(messages) {
   return messages.map((msg) => {
     if (msg.role === 'system') return { role: 'system', content: msg.content };
-    if (msg.role === 'user') return { role: 'user', content: msg.content };
+    if (msg.role === 'user') {
+      if (Array.isArray(msg.resolvedImages) && msg.resolvedImages.length > 0) {
+        return {
+          role: 'user',
+          content: [
+            { type: 'text', text: msg.content || 'Please analyze the attached image(s).' },
+            ...msg.resolvedImages
+              .filter((img) => img?.base64 && img?.mimeType)
+              .map((img) => ({
+                type: 'image_url',
+                image_url: { url: `data:${img.mimeType};base64,${img.base64}` },
+              })),
+          ],
+        };
+      }
+      return { role: 'user', content: msg.content };
+    }
     if (msg.role === 'assistant') {
       const payload = { role: 'assistant', content: msg.content || null };
       if (msg.toolCalls && msg.toolCalls.length > 0) {
@@ -402,7 +434,17 @@ function toOllamaMessages(messages, tools) {
       formatted.push({ role: 'system', content: `${msg.content}\n${systemAddon}` });
       attachedSystem = true;
     } else if (msg.role === 'user') {
-      formatted.push({ role: 'user', content: msg.content });
+      const images = Array.isArray(msg.resolvedImages)
+        ? msg.resolvedImages
+            .map((img) => (typeof img?.base64 === 'string' ? img.base64.trim() : ''))
+            .filter(Boolean)
+        : [];
+      const userEntry = {
+        role: 'user',
+        content: msg.content || 'Please analyze the attached image(s).',
+      };
+      if (images.length > 0) userEntry.images = images;
+      formatted.push(userEntry);
     } else if (msg.role === 'assistant') {
       const callTags =
         msg.toolCalls && msg.toolCalls.length > 0
@@ -463,7 +505,7 @@ async function runOllamaAgentTurn(params) {
   const connectController = new AbortController();
   const connectTimeout = setTimeout(() => {
     connectController.abort(new Error('OLLAMA_TIMEOUT'));
-  }, 20000);
+  }, 120000);
 
   const onUserAbort = () => connectController.abort(new Error('USER_ABORT'));
   if (params.signal) {
@@ -474,12 +516,19 @@ async function runOllamaAgentTurn(params) {
     params.signal.addEventListener('abort', onUserAbort);
   }
 
+  const requestBody = {
+    model: params.model,
+    messages: formatted,
+    stream: true,
+    ...(process.env.OLLAMA_THINK === 'true' ? {} : { think: false }),
+  };
+
   let response;
   try {
     response = await fetch(`${baseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: params.model, messages: formatted, stream: true }),
+      body: JSON.stringify(requestBody),
       signal: connectController.signal,
     });
     clearTimeout(connectTimeout);

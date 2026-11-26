@@ -86,14 +86,26 @@ export function buildInitialAgentMessages(systemPrompt, history) {
   const messages = [{ role: 'system', content: systemPrompt }];
 
   for (const msg of recent) {
-    if (!msg || typeof msg.content !== 'string' || msg.content.trim() === '') continue;
+    if (!msg) continue;
+    const rawContent = typeof msg.content === 'string' ? msg.content.trim() : '';
+    const hasImages = Array.isArray(msg.resolvedImages) && msg.resolvedImages.length > 0;
+    const hasDocs = Array.isArray(msg.resolvedDocuments) && msg.resolvedDocuments.length > 0;
+    if (!rawContent && !hasImages && !hasDocs) continue;
+
     const content =
-      msg.content.length > 4000 ? `${msg.content.slice(0, 4000)}\n...[truncated]` : msg.content.trim();
+      rawContent.length > 4000
+        ? `${rawContent.slice(0, 4000)}\n...[truncated]`
+        : rawContent || 'Please analyze the attached file(s).';
 
     if (msg.role === 'assistant' || msg.role === 'model') {
       messages.push({ role: 'assistant', content });
     } else {
-      messages.push({ role: 'user', content });
+      messages.push({
+        role: 'user',
+        content,
+        ...(hasImages ? { resolvedImages: msg.resolvedImages } : {}),
+        ...(hasDocs ? { resolvedDocuments: msg.resolvedDocuments } : {}),
+      });
     }
   }
 

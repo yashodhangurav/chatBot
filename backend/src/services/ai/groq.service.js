@@ -7,9 +7,27 @@ function formatMessagesForGroq(messages, systemInstruction) {
   }
 
   for (const msg of messages) {
-    if (!msg || typeof msg.content !== 'string' || msg.content.trim() === '') continue;
+    if (!msg) continue;
     const role = msg.role === 'assistant' || msg.role === 'model' ? 'assistant' : 'user';
-    formatted.push({ role, content: msg.content.trim() });
+    const text = typeof msg.content === 'string' ? msg.content.trim() : '';
+    const images = Array.isArray(msg.resolvedImages) ? msg.resolvedImages : [];
+
+    if (!text && images.length === 0) continue;
+
+    if (role === 'user' && images.length > 0) {
+      const parts = [
+        { type: 'text', text: text || 'Please analyze the attached image(s).' },
+        ...images
+          .filter((img) => img?.base64 && img?.mimeType)
+          .map((img) => ({
+            type: 'image_url',
+            image_url: { url: `data:${img.mimeType};base64,${img.base64}` },
+          })),
+      ];
+      formatted.push({ role, content: parts });
+    } else {
+      formatted.push({ role, content: text });
+    }
   }
   return formatted;
 }

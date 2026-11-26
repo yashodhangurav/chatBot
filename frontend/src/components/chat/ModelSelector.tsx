@@ -29,8 +29,8 @@ function StatusDot({ status }: { status: ModelAvailabilityStatus }) {
         status === 'available'
           ? 'Available'
           : status === 'offline'
-          ? 'Offline'
-          : 'Not configured'
+            ? 'Offline'
+            : 'Not configured'
       }
     />
   );
@@ -166,10 +166,10 @@ export function ModelSelector({
             : 'Select AI Model'
         }
         className={cn(
-          'yindra-press yindra-focus group inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-all duration-200 select-none cursor-pointer',
+          'yindra-press yindra-focus group inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all duration-200 select-none cursor-pointer',
           isOpen
-            ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+            ? 'bg-[var(--glass-active)] border border-[var(--glass-border)] text-[var(--text-primary)] shadow-[var(--shadow-glass-pill)]'
+            : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover)] hover:text-[var(--text-primary)]',
           'disabled:opacity-50 disabled:cursor-not-allowed'
         )}
       >
@@ -201,7 +201,7 @@ export function ModelSelector({
           }))
         }
         className={cn(
-          'absolute left-0 z-50 w-72 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-popover)] overflow-hidden transition-all duration-300',
+          'glass-surface-elevated absolute left-0 z-50 w-72 rounded-[22px] overflow-hidden transition-all duration-300',
           direction === 'up' ? 'bottom-full mb-2.5' : 'top-full mt-2.5',
           isOpen
             ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto ease-[cubic-bezier(0.34,1.56,0.64,1)]'
@@ -209,7 +209,7 @@ export function ModelSelector({
         )}
       >
         {/* Header with On-Demand Refresh */}
-        <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--glass-divider)]">
           <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
             Models
           </span>
@@ -223,7 +223,7 @@ export function ModelSelector({
               }}
               title="Refresh model availability"
               aria-label="Refresh model availability"
-              className="yindra-press p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              className="yindra-press p-1 rounded-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-hover)] cursor-pointer"
             >
               <RefreshCw className={cn('w-3 h-3', isLoadingModels && 'animate-spin')} />
             </button>
@@ -231,7 +231,7 @@ export function ModelSelector({
         </div>
 
         {/* Model Options List with Gliding Hover Pill */}
-        <div className="relative p-1.5 flex flex-col gap-0.5">
+        <div className="relative p-1.5 flex flex-col gap-0.5 max-h-80 overflow-y-auto prompt-scrollbar">
           <div
             aria-hidden="true"
             style={{
@@ -239,7 +239,7 @@ export function ModelSelector({
               transform: `translateY(${hoverIndicator.top}px) scale(${hoverIndicator.scale})`,
               height: hoverIndicator.height,
             }}
-            className="absolute left-1.5 right-1.5 top-0 rounded-xl bg-[var(--bg-hover)] pointer-events-none transition-[transform,height,opacity] duration-200 ease-[cubic-bezier(0.175,0.885,0.32,1.275)]"
+            className="absolute left-1.5 right-1.5 top-0 rounded-[14px] bg-[var(--glass-hover)] pointer-events-none transition-[transform,height,opacity] duration-200 ease-[cubic-bezier(0.175,0.885,0.32,1.275)]"
           />
 
           {models.map((item) => {
@@ -268,8 +268,8 @@ export function ModelSelector({
                   setIsOpen(false);
                 }}
                 className={cn(
-                  'group relative z-10 w-full flex items-start justify-between gap-2.5 px-2.5 py-2 rounded-xl text-left cursor-pointer active:scale-[0.98] transition-transform duration-150',
-                  isSelected && 'bg-[var(--bg-active)]/75'
+                  'group relative z-10 w-full flex items-start justify-between gap-2.5 px-2.5 py-2 rounded-[14px] text-left cursor-pointer active:scale-[0.98] transition-transform duration-150',
+                  isSelected && 'bg-[var(--glass-active)] border border-[var(--glass-border)] shadow-[var(--shadow-glass-pill)]'
                 )}
               >
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -277,13 +277,18 @@ export function ModelSelector({
                     <StatusDot status={item.status} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-xs font-medium text-[var(--text-primary)] truncate">
                         {item.name}
                       </span>
                       <span className="font-mono text-[10px] text-[var(--text-secondary)] truncate">
                         {item.model}
                       </span>
+                      {item.capabilities?.supportsVision && (
+                        <span className="text-[9px] font-medium px-1.5 py-0.2 rounded-[6px] border border-[var(--glass-border)] text-[var(--text-secondary)]">
+                          Vision
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
                       {item.subtitle}
@@ -297,7 +302,7 @@ export function ModelSelector({
                 </div>
 
                 {isSelected && (
-                  <Check className="w-3.5 h-3.5 text-[var(--accent-primary)] flex-shrink-0 mt-1" />
+                  <Check className="w-3.5 h-3.5 text-[var(--text-primary)] flex-shrink-0 mt-1" />
                 )}
               </button>
             );
@@ -307,3 +312,5 @@ export function ModelSelector({
     </div>
   );
 }
+
+export { ModelSelector as GlassModelSelector };

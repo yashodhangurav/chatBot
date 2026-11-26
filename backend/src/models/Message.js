@@ -2,9 +2,14 @@ import mongoose from 'mongoose';
 
 const AttachmentSchema = new mongoose.Schema(
   {
+    attachmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Attachment' },
+    id: { type: String, trim: true, maxlength: 100 },
     name: { type: String, required: true, trim: true, maxlength: 255 },
+    kind: { type: String, enum: ['image', 'code', 'document', 'file'], default: 'image' },
     mimeType: { type: String, required: true, trim: true, maxlength: 120 },
     size: { type: Number, required: true, min: 0 },
+    width: { type: Number, min: 1 },
+    height: { type: Number, min: 1 },
     url: { type: String, trim: true, maxlength: 1000 },
   },
   { _id: false }

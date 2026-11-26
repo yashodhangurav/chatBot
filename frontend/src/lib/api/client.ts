@@ -1,4 +1,13 @@
-import { AiModelInfo, AiProvider, ChatApiRequestMessage, ChatMessageItem, Conversation } from '@/types/chat';
+import {
+  AiModelInfo,
+  AiProvider,
+  ChatApiRequestMessage,
+  ChatAttachment,
+  ChatMessageItem,
+  Conversation,
+  ModelCapabilities,
+  ProjectItem,
+} from '@/types/chat';
 import { ChatMode } from '@/types/agent';
 import { SafeUserDTO } from '@/types/user';
 
@@ -129,13 +138,20 @@ export interface PaginationMeta {
 }
 
 export const apiConversations = {
-  list: (params: { limit?: number; archived?: boolean; search?: string; cursor?: string }) => {
+  list: (params: {
+    limit?: number;
+    archived?: boolean;
+    search?: string;
+    cursor?: string;
+    projectId?: string;
+  }) => {
     const query = new URLSearchParams({
       limit: String(params.limit ?? 25),
       archived: params.archived ? 'true' : 'false',
     });
     if (params.search?.trim()) query.set('search', params.search.trim());
     if (params.cursor) query.set('cursor', params.cursor);
+    if (params.projectId) query.set('projectId', params.projectId);
     return apiRawFetch(`/conversations?${query.toString()}`);
   },
 
@@ -144,6 +160,7 @@ export const apiConversations = {
     provider?: AiProvider;
     model?: string;
     chatMode?: ChatMode;
+    projectId?: string | null;
   }) =>
     apiRawFetch('/conversations', {
       method: 'POST',
@@ -158,6 +175,8 @@ export const apiConversations = {
     body: {
       title?: string;
       isArchived?: boolean;
+      isPinned?: boolean;
+      projectId?: string | null;
       provider?: AiProvider;
       model?: string;
       chatMode?: ChatMode;
@@ -178,10 +197,90 @@ export const apiConversations = {
       method: 'DELETE',
     }),
 
+  share: (id: string, regenerate = false) =>
+    apiRawFetch(`/conversations/${id}/share`, {
+      method: 'POST',
+      body: JSON.stringify({ regenerate }),
+    }),
+
+  unshare: (id: string) =>
+    apiRawFetch(`/conversations/${id}/share`, {
+      method: 'DELETE',
+    }),
+
+  lock: (id: string, passcode: string) =>
+    apiRawFetch(`/conversations/${id}/lock`, {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
+  unlock: (id: string, passcode: string) =>
+    apiRawFetch(`/conversations/${id}/unlock`, {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
+  relock: (id: string) =>
+    apiRawFetch(`/conversations/${id}/relock`, {
+      method: 'POST',
+    }),
+
+  removeLock: (id: string, passcode: string) =>
+    apiRawFetch(`/conversations/${id}/lock/remove`, {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
   getOlderMessages: (conversationId: string, beforeCursor: string, limit = 50) =>
     apiRawFetch(
       `/conversations/${conversationId}/messages?limit=${limit}&before=${encodeURIComponent(beforeCursor)}`
     ),
+};
+
+export const apiProjects = {
+  list: () => apiRawFetch('/projects'),
+
+  create: (body: { name: string; description?: string }) =>
+    apiRawFetch('/projects', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  update: (id: string, body: { name?: string; description?: string }) =>
+    apiRawFetch(`/projects/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  delete: (id: string) =>
+    apiRawFetch(`/projects/${id}`, {
+      method: 'DELETE',
+    }),
+};
+
+export const apiAttachments = {
+  upload: (files: File[], conversationId?: string | null) => {
+    const formData = new FormData();
+    if (conversationId) {
+      formData.set('conversationId', conversationId);
+    }
+    for (const file of files) {
+      formData.append('files', file, file.name);
+    }
+    return fetch(buildApiUrl('/attachments'), {
+      method: 'POST',
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: formData,
+      credentials: 'include',
+      cache: 'no-store',
+    });
+  },
+};
+
+export const apiShare = {
+  getByToken: (token: string) => apiRawFetch(`/share/${encodeURIComponent(token)}`),
 };
 
 export const apiAi = {
@@ -237,4 +336,4 @@ export const apiAi = {
     }),
 };
 
-export type { Conversation, ChatMessageItem };
+export type { Conversation, ChatMessageItem, ProjectItem, ChatAttachment, ModelCapabilities };

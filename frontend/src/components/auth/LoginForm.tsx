@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Eye, EyeOff, Loader2, ArrowRight } from 'lucide-react';
 import { AuthCardShell } from '@/components/auth/AuthCardShell';
-import { Button } from '@/components/ui/button';
+import { GlassButton, GlassInput, GlassToast } from '@/components/glass';
 import { apiAuth, ApiClientError } from '@/lib/api/client';
 
 export function LoginForm() {
@@ -56,7 +56,7 @@ export function LoginForm() {
           New to YINDRA?{' '}
           <Link
             href="/signup"
-            className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:text-[var(--accent-primary)] dark:hover:text-[var(--accent-lavender)]"
+            className="font-semibold text-[var(--text-primary)] underline underline-offset-4 hover:opacity-75"
           >
             Create an account
           </Link>
@@ -64,14 +64,7 @@ export function LoginForm() {
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
-          >
-            {error}
-          </div>
-        )}
+        {error && <GlassToast tone="danger">{error}</GlassToast>}
 
         <div>
           <label
@@ -80,7 +73,7 @@ export function LoginForm() {
           >
             Email address
           </label>
-          <input
+          <GlassInput
             id="login-email"
             type="email"
             autoComplete="email"
@@ -88,7 +81,6 @@ export function LoginForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="developer@example.com"
-            className="yindra-focus w-full h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
           />
         </div>
 
@@ -108,7 +100,7 @@ export function LoginForm() {
             </Link>
           </div>
           <div className="relative">
-            <input
+            <GlassInput
               id="login-password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
@@ -116,7 +108,7 @@ export function LoginForm() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
-              className="yindra-focus w-full h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] pl-3 pr-10 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+              className="pr-10"
             />
             <button
               type="button"
@@ -129,24 +121,25 @@ export function LoginForm() {
           </div>
         </div>
 
-        <Button
+        <GlassButton
           type="submit"
           variant="primary"
+          size="lg"
           disabled={isSubmitting}
-          className="w-full h-10 text-sm font-medium"
+          className="w-full font-semibold"
         >
           {isSubmitting ? (
             <>
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              Signing in...
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Signing in...</span>
             </>
           ) : (
             <>
-              Sign in
-              <ArrowRight className="w-4 h-4 ml-2" />
+              <span>Sign in</span>
+              <ArrowRight className="w-4 h-4" />
             </>
           )}
-        </Button>
+        </GlassButton>
       </form>
     </AuthCardShell>
   );
