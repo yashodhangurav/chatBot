@@ -1,0 +1,240 @@
+import { AiModelInfo, AiProvider, ChatApiRequestMessage, ChatMessageItem, Conversation } from '@/types/chat';
+import { ChatMode } from '@/types/agent';
+import { SafeUserDTO } from '@/types/user';
+
+export const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001/api'
+).replace(/\/+$/, '');
+
+export class ApiClientError extends Error {
+  status: number;
+  retryAfterSeconds?: number;
+
+  constructor(status: number, message: string, retryAfterSeconds?: number) {
+    super(message);
+    this.name = 'ApiClientError';
+    this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+export function buildApiUrl(path: string): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${API_BASE_URL}${cleanPath}`;
+}
+
+function buildRequestHeaders(init: RequestInit): Headers {
+  const headers = new Headers(init.headers);
+  const method = (init.method || 'GET').toUpperCase();
+  if (init.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (method !== 'GET' && method !== 'HEAD' && !headers.has('X-Requested-With')) {
+    headers.set('X-Requested-With', 'XMLHttpRequest');
+  }
+  return headers;
+}
+
+export async function apiRawFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(buildApiUrl(path), {
+    ...init,
+    headers: buildRequestHeaders(init),
+    credentials: 'include',
+    cache: init.cache ?? 'no-store',
+  });
+}
+
+export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await apiRawFetch(path, init);
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const retryAfter = Number(res.headers.get('retry-after') || '');
+    const msg =
+      typeof payload?.error === 'string' && payload.error.trim()
+        ? payload.error
+        : `Request failed (${res.status})`;
+    throw new ApiClientError(
+      res.status,
+      msg,
+      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined
+    );
+  }
+
+  return payload as T;
+}
+
+export const apiAuth = {
+  login: (body: { email: string; password: string }) =>
+    apiRequest<{ user: SafeUserDTO }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  register: (body: { name: string; email: string; password: string }) =>
+    apiRequest<{ user: SafeUserDTO }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  logout: () =>
+    apiRequest<{ success: boolean }>('/auth/logout', {
+      method: 'POST',
+    }),
+
+  me: () => apiRequest<{ user: SafeUserDTO }>('/auth/me'),
+
+  forgotPassword: (body: { email: string }) =>
+    apiRequest<{ message: string; deliveryMode?: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  resetPassword: (body: { token: string; password: string }) =>
+    apiRequest<{ message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+};
+
+export const apiUsers = {
+  getProfile: () => apiRequest<{ user: SafeUserDTO }>('/users/profile'),
+
+  updateProfile: (body: {
+    name?: string;
+    avatar?: string;
+    preferences?: Record<string, unknown>;
+  }) =>
+    apiRequest<{ user: SafeUserDTO }>('/users/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    apiRequest<{ message: string }>('/users/password', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  deleteAccount: (body: { password: string; confirmation: 'DELETE' }) =>
+    apiRequest<{ success: boolean }>('/users/account', {
+      method: 'DELETE',
+      body: JSON.stringify(body),
+    }),
+};
+
+export interface PaginationMeta {
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+export const apiConversations = {
+  list: (params: { limit?: number; archived?: boolean; search?: string; cursor?: string }) => {
+    const query = new URLSearchParams({
+      limit: String(params.limit ?? 25),
+      archived: params.archived ? 'true' : 'false',
+    });
+    if (params.search?.trim()) query.set('search', params.search.trim());
+    if (params.cursor) query.set('cursor', params.cursor);
+    return apiRawFetch(`/conversations?${query.toString()}`);
+  },
+
+  create: (body: {
+    title?: string;
+    provider?: AiProvider;
+    model?: string;
+    chatMode?: ChatMode;
+  }) =>
+    apiRawFetch('/conversations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getById: (id: string, limit = 50) =>
+    apiRawFetch(`/conversations/${id}?limit=${limit}`),
+
+  update: (
+    id: string,
+    body: {
+      title?: string;
+      isArchived?: boolean;
+      provider?: AiProvider;
+      model?: string;
+      chatMode?: ChatMode;
+    }
+  ) =>
+    apiRawFetch(`/conversations/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  delete: (id: string) =>
+    apiRawFetch(`/conversations/${id}`, {
+      method: 'DELETE',
+    }),
+
+  clearAll: () =>
+    apiRawFetch('/conversations', {
+      method: 'DELETE',
+    }),
+
+  getOlderMessages: (conversationId: string, beforeCursor: string, limit = 50) =>
+    apiRawFetch(
+      `/conversations/${conversationId}/messages?limit=${limit}&before=${encodeURIComponent(beforeCursor)}`
+    ),
+};
+
+export const apiAi = {
+  getModels: () => apiRawFetch('/models'),
+
+  getModelsList: () => apiRequest<{ models: AiModelInfo[] }>('/models'),
+
+  getWorkspace: () => apiRawFetch('/workspace'),
+
+  streamChat: (
+    body: {
+      provider: AiProvider;
+      model: string;
+      messages: ChatApiRequestMessage[];
+      conversationId?: string;
+    },
+    signal?: AbortSignal
+  ) =>
+    apiRawFetch('/chat', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    }),
+
+  streamAgent: (
+    body: {
+      provider: AiProvider;
+      model: string;
+      messages: ChatApiRequestMessage[];
+      conversationId?: string;
+    },
+    signal?: AbortSignal
+  ) =>
+    apiRawFetch('/agent', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    }),
+
+  approveAgent: (
+    body: {
+      runId: string;
+      approvalId: string;
+      decision: 'approve' | 'reject';
+      note?: string;
+    },
+    signal?: AbortSignal
+  ) =>
+    apiRawFetch('/agent/approve', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    }),
+};
+
+export type { Conversation, ChatMessageItem };

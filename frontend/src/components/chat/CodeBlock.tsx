@@ -1,0 +1,104 @@
+'use client';
+
+import React, { useState, useMemo } from 'react';
+import { Copy, Check } from 'lucide-react';
+import Prism from 'prismjs';
+
+// Pre-load common languages for Prism highlighting
+import 'prismjs/components/prism-javascript';
+import 'prismjs/components/prism-typescript';
+import 'prismjs/components/prism-jsx';
+import 'prismjs/components/prism-tsx';
+import 'prismjs/components/prism-python';
+import 'prismjs/components/prism-bash';
+import 'prismjs/components/prism-json';
+import 'prismjs/components/prism-css';
+import 'prismjs/components/prism-sql';
+import 'prismjs/components/prism-markdown';
+import 'prismjs/components/prism-yaml';
+
+interface CodeBlockProps {
+  language: string;
+  value: string;
+}
+
+export function CodeBlock({ language, value }: CodeBlockProps) {
+  const [copied, setCopied] = useState(false);
+
+  const cleanLang = (language || '').toLowerCase().trim();
+
+  // Highlight code safely
+  const highlightedHtml = useMemo(() => {
+    const langKey =
+      cleanLang === 'js'
+        ? 'javascript'
+        : cleanLang === 'ts'
+        ? 'typescript'
+        : cleanLang === 'py'
+        ? 'python'
+        : cleanLang === 'sh' || cleanLang === 'shell' || cleanLang === 'zsh'
+        ? 'bash'
+        : cleanLang;
+
+    if (langKey && Prism.languages[langKey]) {
+      try {
+        return Prism.highlight(value, Prism.languages[langKey], langKey);
+      } catch (err) {
+        console.warn('Prism highlighting fallback:', err);
+      }
+    }
+
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }, [value, cleanLang]);
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy code:', err);
+    }
+  };
+
+  const displayLanguage = cleanLang || 'text';
+
+  return (
+    <div className="relative my-3.5 rounded-xl border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden text-[var(--code-text)] font-mono text-xs sm:text-[13px] shadow-[var(--shadow-xs)] yindra-surface">
+      {/* Code Header Bar */}
+      <div className="flex items-center justify-between px-3.5 py-2 bg-[var(--code-header-bg)] border-b border-[var(--code-border)] text-xs text-[var(--text-secondary)] select-none">
+        <span className="font-mono lowercase tracking-wide text-[11px] text-[var(--text-secondary)] font-medium">
+          {displayLanguage}
+        </span>
+        <button
+          type="button"
+          onClick={handleCopyCode}
+          aria-label="Copy code to clipboard"
+          className="yindra-press yindra-focus flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-[var(--status-online)]" />
+              <span className="text-[11px] font-sans text-[var(--status-online)] font-medium">
+                Copied
+              </span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5" />
+              <span className="text-[11px] font-sans">Copy code</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* Scrollable Code Body */}
+      <pre className="p-3.5 overflow-x-auto leading-relaxed text-[var(--code-text)] font-mono text-xs sm:text-[13px] max-w-full">
+        <code dangerouslySetInnerHTML={{ __html: highlightedHtml }} />
+      </pre>
+    </div>
+  );
+}

@@ -1,0 +1,25 @@
+{
+  "name": "yindra-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Independent Express.js backend for YINDRA AI Programming Assistant",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "node scripts/test-backend.js"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "diff": "^9.0.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "helmet": "^8.1.0",
+    "mongoose": "^9.13.1",
+    "nodemailer": "^10.6.1",
+    "zod": "^4.6.7"
+  }
+}
