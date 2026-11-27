@@ -12,7 +12,10 @@ export function getGeminiClient() {
   }
 
   if (!geminiClientInstance) {
-    geminiClientInstance = new GoogleGenAI({ apiKey: apiKey.trim() });
+    geminiClientInstance = new GoogleGenAI({
+      apiKey: apiKey.trim(),
+      apiVersion: 'v1beta',
+    });
   }
   return geminiClientInstance;
 }
@@ -171,18 +174,51 @@ export async function generateChatStream(messages, options = {}) {
 
   const maxRetries = 2;
   let lastError;
+  let fallbackInlineSystem = false;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (options.signal?.aborted) {
+      throw new Error('Request cancelled.');
+    }
+
+    let requestContents = contents;
+    let requestConfig = { ...config };
+    if (fallbackInlineSystem && config.systemInstruction) {
+      delete requestConfig.systemInstruction;
+      requestContents = contents.map((item, idx) => {
+        if (idx === 0 && item.role === 'user') {
+          return {
+            ...item,
+            parts: [
+              { text: `System Instructions:\n${config.systemInstruction}\n\nUser Question:\n` },
+              ...(item.parts || []),
+            ],
+          };
+        }
+        return item;
+      });
+    }
+
     try {
       const stream = await ai.models.generateContentStream({
         model: primaryModel,
-        contents,
-        ...(Object.keys(config).length > 0 ? { config } : {}),
+        contents: requestContents,
+        ...(Object.keys(requestConfig).length > 0 ? { config: requestConfig } : {}),
       });
       return stream;
     } catch (err) {
       lastError = err;
       const rawMsg = err instanceof Error ? err.message : String(err);
+
+      if (
+        !fallbackInlineSystem &&
+        config.systemInstruction &&
+        /developer instruction is not enabled|system_instruction/i.test(rawMsg)
+      ) {
+        fallbackInlineSystem = true;
+        continue;
+      }
+
       const isTransient =
         rawMsg.includes('503') ||
         rawMsg.toLowerCase().includes('high demand') ||

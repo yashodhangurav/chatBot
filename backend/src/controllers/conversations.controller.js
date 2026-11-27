@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
 import { connectDB } from '../config/database.js';
-import { Attachment, Conversation, Message, Project } from '../models/index.js';
+import {
+  Attachment,
+  CodebaseProject,
+  Conversation,
+  Message,
+  Project,
+} from '../models/index.js';
 import { validateConversationOwnership } from '../middleware/auth.middleware.js';
 import { validateProviderAndModel } from '../services/ai/models.service.js';
 import {
@@ -63,6 +69,12 @@ async function resolveProjectName(projectId) {
   return project?.name || null;
 }
 
+async function resolveCodebaseProjectName(codebaseProjectId) {
+  if (!codebaseProjectId) return null;
+  const project = await CodebaseProject.findById(codebaseProjectId).select('projectName').lean();
+  return project?.projectName || null;
+}
+
 function sendLockedResponse(res, conversation, message = 'Conversation is locked. Enter passcode to unlock.') {
   return res.status(423).json({
     error: message,
@@ -79,6 +91,7 @@ export async function listConversations(req, res, next) {
     const rawSearch = sanitizePlainText(String(req.query.search || ''), 120);
     const archivedParam = String(req.query.archived || 'false').toLowerCase();
     const projectIdParam = String(req.query.projectId || '').trim();
+    const codebaseProjectIdParam = String(req.query.codebaseProjectId || '').trim();
     const limitParam = Number(req.query.limit || '25');
     const limit = Number.isFinite(limitParam) ? Math.min(Math.max(Math.trunc(limitParam), 1), 50) : 25;
     const cursorParam = req.query.cursor;
@@ -92,6 +105,14 @@ export async function listConversations(req, res, next) {
         query.projectId = null;
       } else if (mongoose.Types.ObjectId.isValid(projectIdParam)) {
         query.projectId = projectIdParam;
+      }
+    }
+
+    if (codebaseProjectIdParam) {
+      if (codebaseProjectIdParam === 'none') {
+        query.codebaseProjectId = null;
+      } else if (mongoose.Types.ObjectId.isValid(codebaseProjectIdParam)) {
+        query.codebaseProjectId = codebaseProjectIdParam;
       }
     }
 
@@ -116,6 +137,7 @@ export async function listConversations(req, res, next) {
 
     const docs = await Conversation.find(query)
       .populate('projectId', 'name')
+      .populate('codebaseProjectId', 'projectName')
       .sort({ isPinned: -1, updatedAt: -1 })
       .limit(limit + 1)
       .lean();
@@ -183,6 +205,25 @@ export async function createConversation(req, res, next) {
       projectName = projectDoc.name;
     }
 
+    let codebaseProjectId = null;
+    let codebaseProjectName = null;
+    if (parsed.data.codebaseProjectId) {
+      if (!mongoose.Types.ObjectId.isValid(parsed.data.codebaseProjectId)) {
+        return res.status(400).json({ error: 'Invalid codebase project ID.' });
+      }
+      const codebaseDoc = await CodebaseProject.findById(parsed.data.codebaseProjectId)
+        .select('userId projectName')
+        .lean();
+      if (!codebaseDoc) {
+        return res.status(404).json({ error: 'Codebase project not found.' });
+      }
+      if (String(codebaseDoc.userId) !== String(req.auth.user.id)) {
+        return res.status(403).json({ error: 'You do not have access to this codebase project.' });
+      }
+      codebaseProjectId = codebaseDoc._id;
+      codebaseProjectName = codebaseDoc.projectName;
+    }
+
     const title = sanitizePlainText(parsed.data.title || 'New Chat', 200) || 'New Chat';
     const created = await Conversation.create({
       userId: req.auth.user.id,
@@ -192,6 +233,8 @@ export async function createConversation(req, res, next) {
       chatMode: parsed.data.chatMode ?? prefs.preferredChatMode ?? 'ask',
       isArchived: false,
       projectId,
+      codebaseProjectId,
+      contextType: codebaseProjectId ? 'codebase' : 'general',
       lastMessageAt: new Date(),
     });
 
@@ -199,6 +242,7 @@ export async function createConversation(req, res, next) {
       conversation: serializeConversationSummary(created.toObject(), {
         unlocked: true,
         projectName,
+        codebaseProjectName,
       }),
     });
   } catch (err) {
@@ -235,7 +279,10 @@ export async function getConversationById(req, res, next) {
     }
 
     await connectDB();
-    const projectName = await resolveProjectName(ownership.conversation.projectId);
+    const [projectName, codebaseProjectName] = await Promise.all([
+      resolveProjectName(ownership.conversation.projectId),
+      resolveCodebaseProjectName(ownership.conversation.codebaseProjectId),
+    ]);
 
     if (!isConversationUnlocked(req, ownership.conversation)) {
       res.setHeader('Cache-Control', 'no-store, max-age=0');
@@ -246,6 +293,8 @@ export async function getConversationById(req, res, next) {
         conversation: serializeConversationSummary(ownership.conversation, {
           unlocked: false,
           projectName,
+          codebaseProjectName,
+          codebaseProjectNameResolved: true,
         }),
       });
     }
@@ -254,7 +303,7 @@ export async function getConversationById(req, res, next) {
     const limit = Number.isFinite(limitParam) ? Math.min(Math.max(Math.trunc(limitParam), 1), 100) : 50;
 
     const recentDocs = await Message.find({ conversationId: id })
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .limit(limit + 1)
       .lean();
 
@@ -269,6 +318,8 @@ export async function getConversationById(req, res, next) {
       conversation: serializeConversationSummary(ownership.conversation, {
         unlocked: true,
         projectName,
+        codebaseProjectName,
+        codebaseProjectNameResolved: true,
       }),
       messages: chronological.map(serializeMessage),
       pagination: { hasMore, nextCursor: oldestCursor },
@@ -340,6 +391,27 @@ export async function updateConversation(req, res, next) {
         updates.projectId = projectDoc._id;
       }
     }
+    if (parsed.data.codebaseProjectId !== undefined) {
+      if (parsed.data.codebaseProjectId === null) {
+        updates.codebaseProjectId = null;
+        updates.contextType = 'general';
+      } else {
+        if (!mongoose.Types.ObjectId.isValid(parsed.data.codebaseProjectId)) {
+          return res.status(400).json({ error: 'Invalid codebase project ID.' });
+        }
+        const cbDoc = await CodebaseProject.findById(parsed.data.codebaseProjectId)
+          .select('_id userId projectName')
+          .lean();
+        if (!cbDoc) {
+          return res.status(404).json({ error: 'Target codebase project not found.' });
+        }
+        if (String(cbDoc.userId) !== String(ownership.conversation.userId)) {
+          return res.status(403).json({ error: 'You do not have access to this codebase project.' });
+        }
+        updates.codebaseProjectId = cbDoc._id;
+        updates.contextType = 'codebase';
+      }
+    }
     if (parsed.data.chatMode !== undefined) updates.chatMode = parsed.data.chatMode;
 
     if (parsed.data.provider !== undefined || parsed.data.model !== undefined) {
@@ -358,11 +430,16 @@ export async function updateConversation(req, res, next) {
     }
 
     if (Object.keys(updates).length === 0) {
-      const projectName = await resolveProjectName(ownership.conversation.projectId);
+      const [projectName, codebaseProjectName] = await Promise.all([
+        resolveProjectName(ownership.conversation.projectId),
+        resolveCodebaseProjectName(ownership.conversation.codebaseProjectId),
+      ]);
       return res.status(200).json({
         conversation: serializeConversationSummary(ownership.conversation, {
           unlocked: true,
           projectName,
+          codebaseProjectName,
+          codebaseProjectNameResolved: true,
         }),
       });
     }
@@ -373,6 +450,7 @@ export async function updateConversation(req, res, next) {
       { returnDocument: 'after' }
     )
       .populate('projectId', 'name')
+      .populate('codebaseProjectId', 'projectName')
       .lean();
 
     if (!updated) {
@@ -682,6 +760,7 @@ export async function unlockConversation(req, res, next) {
     const doc = await Conversation.findById(id)
       .select('+lockHash')
       .populate('projectId', 'name')
+      .populate('codebaseProjectId', 'projectName')
       .lean();
 
     if (!doc) {
@@ -701,7 +780,7 @@ export async function unlockConversation(req, res, next) {
 
     const limit = 50;
     const recentDocs = await Message.find({ conversationId: id })
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .limit(limit + 1)
       .lean();
 
@@ -836,7 +915,7 @@ export async function getMessages(req, res, next) {
     }
 
     const docs = await Message.find(query)
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .limit(limit + 1)
       .lean();
 

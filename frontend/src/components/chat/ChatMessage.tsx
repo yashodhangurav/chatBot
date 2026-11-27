@@ -61,7 +61,7 @@ function formatModelAttribution(provider?: AiProvider, model?: string): string {
   return 'Gemini';
 }
 
-export function ChatMessage({
+function ChatMessageComponent({
   message,
   onRetry,
   onRegenerate,
@@ -298,7 +298,11 @@ export function ChatMessage({
           )}
 
           {message.content && (
-            <MarkdownContent content={message.content} contentRef={markdownContentRef} />
+            <MarkdownContent
+              content={message.content}
+              contentRef={markdownContentRef}
+              isStreaming={Boolean(isLoading && isLatestAssistant)}
+            />
           )}
 
           {/* Minimal Metadata & Hover Action Controls */}
@@ -420,4 +424,5 @@ export function ChatMessage({
   );
 }
 
+export const ChatMessage = React.memo(ChatMessageComponent);
 export { ChatMessage as GlassMessage };

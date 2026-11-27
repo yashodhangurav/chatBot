@@ -2,15 +2,12 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { AiModelInfo, Conversation } from '@/types/chat';
-import { SafeUserDTO, ThemePreference } from '@/types/user';
+import { Conversation } from '@/types/chat';
+import { SafeUserDTO } from '@/types/user';
 import {
   Plus,
-  Home,
-  Folder,
   MessageSquare,
   Trash2,
-  Settings,
   ArrowLeftToLine,
   X,
   AlertTriangle,
@@ -20,17 +17,15 @@ import {
   ArchiveRestore,
   LogOut,
   Loader2,
-  ChevronDown,
   ChevronRight,
   MoreHorizontal,
   Pin,
   PinOff,
   Lock,
+  FolderCode,
 } from 'lucide-react';
-import { SettingsModal } from './SettingsModal';
-import { ThemeToggle } from './ThemeToggle';
 import { YindraLogo } from '@/components/ui/YindraLogo';
-import { GlassButton, GlassModal, GlassSearch, GlassTabs } from '@/components/glass';
+import { GlassButton, GlassModal, GlassSearch } from '@/components/glass';
 import { cn } from '@/lib/utils';
 
 interface ChatSidebarProps {
@@ -42,8 +37,6 @@ interface ChatSidebarProps {
   onRenameConversation?: (id: string, title: string) => void;
   onTogglePinConversation?: (id: string, isPinned: boolean) => void;
   onArchiveConversation?: (id: string, isArchived: boolean) => void;
-  onClearCurrent?: () => void;
-  onClearAll: () => void;
   searchQuery?: string;
   onChangeSearchQuery?: (q: string) => void;
   showArchived?: boolean;
@@ -58,17 +51,6 @@ interface ChatSidebarProps {
   isCollapsedDesktop: boolean;
   onToggleDesktop: () => void;
   isLoaded: boolean;
-  models?: AiModelInfo[];
-  voices?: SpeechSynthesisVoice[];
-  selectedVoice?: SpeechSynthesisVoice | null;
-  isIndianVoice?: boolean;
-  rate?: number;
-  autoSpeak?: boolean;
-  onSelectVoice?: (voice: SpeechSynthesisVoice) => void;
-  onChangeRate?: (rate: number) => void;
-  onTestVoice?: (text: string) => void;
-  onToggleAutoSpeak?: () => void;
-  onThemePreferenceChange?: (theme: ThemePreference) => void;
 }
 
 export function ChatSidebar({
@@ -80,8 +62,6 @@ export function ChatSidebar({
   onRenameConversation,
   onTogglePinConversation,
   onArchiveConversation,
-  onClearCurrent,
-  onClearAll,
   searchQuery = '',
   onChangeSearchQuery,
   showArchived = false,
@@ -96,23 +76,10 @@ export function ChatSidebar({
   isCollapsedDesktop,
   onToggleDesktop,
   isLoaded,
-  models = [],
-  voices,
-  selectedVoice,
-  isIndianVoice,
-  rate,
-  autoSpeak,
-  onSelectVoice,
-  onChangeRate,
-  onTestVoice,
-  onToggleAutoSpeak,
-  onThemePreferenceChange,
 }: ChatSidebarProps) {
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [pendingDeleteChat, setPendingDeleteChat] = useState<Conversation | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState<string>('');
-  const [isChatsExpanded, setIsChatsExpanded] = useState(true);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -173,28 +140,6 @@ export function ChatSidebar({
           onClick={onCloseMobile}
         />
       )}
-
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        onClearAll={onClearAll}
-        onClearCurrent={onClearCurrent}
-        hasActiveConversation={Boolean(activeId)}
-        conversationCount={conversations.length}
-        user={user}
-        onLogout={onLogout}
-        models={models}
-        voices={voices}
-        selectedVoice={selectedVoice}
-        isIndianVoice={isIndianVoice}
-        rate={rate}
-        autoSpeak={autoSpeak}
-        onSelectVoice={onSelectVoice}
-        onChangeRate={onChangeRate}
-        onTestVoice={onTestVoice}
-        onToggleAutoSpeak={onToggleAutoSpeak}
-        onThemePreferenceChange={onThemePreferenceChange}
-      />
 
       <GlassModal
         isOpen={Boolean(pendingDeleteChat)}
@@ -299,87 +244,55 @@ export function ChatSidebar({
             </div>
           )}
 
-          {/* 3. Navigation & Chat History Tree */}
-          <div className="flex-1 overflow-y-auto px-3 py-1 space-y-4">
+          {/* 3. Minimal Navigation & Chat History List */}
+          <div className="flex-1 overflow-y-auto px-3 py-1 space-y-3">
+            <button
+              type="button"
+              onClick={() => {
+                onToggleShowArchived?.(false);
+                onNewChat();
+                onCloseMobile();
+              }}
+              className="yindra-press yindra-focus w-full flex items-center justify-between px-3 py-2 rounded-[14px] text-[13px] text-[var(--text-primary)]/90 hover:bg-[var(--glass-hover)] cursor-pointer font-medium"
+            >
+              <span className="flex items-center gap-2.5">
+                <Plus className="w-4 h-4 text-[var(--text-secondary)] flex-shrink-0" />
+                <span>New chat</span>
+              </span>
+              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                Ctrl+K
+              </span>
+            </button>
+
+            <Link
+              href="/codebase"
+              onClick={() => onCloseMobile()}
+              className="yindra-press yindra-focus w-full flex items-center justify-between px-3 py-2 rounded-[14px] text-[13px] text-[var(--text-primary)]/90 hover:bg-[var(--glass-hover)] font-medium"
+            >
+              <span className="flex items-center gap-2.5">
+                <FolderCode className="w-4 h-4 text-[var(--text-secondary)] flex-shrink-0" />
+                <span>Codebase</span>
+              </span>
+              <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+            </Link>
+
             <div className="space-y-1">
-              <div className="px-2.5 pb-0.5 text-[11px] font-medium text-[var(--text-secondary)] tracking-wide">
-                Workspace
+              <div className="px-3 pt-1 pb-0.5 flex items-center justify-between">
+                <span className="text-[11px] font-medium text-[var(--text-secondary)] tracking-wide">
+                  {showArchived ? 'Archived' : 'Chats'}
+                </span>
+                {onToggleShowArchived && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleShowArchived(!showArchived)}
+                    className="yindra-focus text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                  >
+                    {showArchived ? 'Back' : 'Archived'}
+                  </button>
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  onToggleShowArchived?.(false);
-                  onChangeSearchQuery?.('');
-                  onNewChat();
-                  onCloseMobile();
-                }}
-                className={cn(
-                  'yindra-press yindra-focus w-full flex items-center gap-2.5 px-3 py-2 rounded-[14px] text-[13px] cursor-pointer',
-                  activeId === null && !showArchived
-                    ? 'bg-[var(--glass-active)] border border-[var(--glass-border)] shadow-[var(--shadow-glass-pill)] text-[var(--text-primary)] font-semibold'
-                    : 'text-[var(--text-primary)]/85 hover:bg-[var(--glass-hover)] font-normal'
-                )}
-              >
-                <Home className="w-4 h-4 text-[var(--text-secondary)] flex-shrink-0" />
-                <span>Home</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onNewChat();
-                  onCloseMobile();
-                }}
-                className="yindra-press yindra-focus w-full flex items-center justify-between px-3 py-2 rounded-[14px] text-[13px] text-[var(--text-primary)]/85 hover:bg-[var(--glass-hover)] cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Plus className="w-4 h-4 text-[var(--text-secondary)] flex-shrink-0" />
-                  <span>New chat</span>
-                </span>
-                <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                  Ctrl+K
-                </span>
-              </button>
-
-              {/* Collapsible History Tree */}
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setIsChatsExpanded((prev) => !prev)}
-                  className="yindra-press yindra-focus w-full flex items-center justify-between px-3 py-2 rounded-[14px] text-[13px] text-[var(--text-primary)]/85 hover:bg-[var(--glass-hover)] cursor-pointer"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Folder className="w-4 h-4 text-[var(--text-secondary)] flex-shrink-0" />
-                    <span>{showArchived ? 'Archived' : 'Chats'}</span>
-                  </span>
-                  <ChevronDown
-                    className={cn(
-                      'w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-200',
-                      !isChatsExpanded && '-rotate-90'
-                    )}
-                  />
-                </button>
-
-                {isChatsExpanded && (
-                  <div className="mt-1 space-y-1">
-                    {onToggleShowArchived && (
-                      <div className="px-2 pb-1">
-                        <GlassTabs<'active' | 'archived'>
-                          size="xs"
-                          className="w-full"
-                          ariaLabel="Conversation filter"
-                          value={showArchived ? 'archived' : 'active'}
-                          onChange={(val) => onToggleShowArchived(val === 'archived')}
-                          items={[
-                            { value: 'active', label: 'Recent' },
-                            { value: 'archived', label: 'Archived' },
-                          ]}
-                        />
-                      </div>
-                    )}
-
-                    <div className="ml-4 pl-2.5 border-l border-[var(--glass-divider)] space-y-0.5">
+              <div className="space-y-0.5">
                       {!isLoaded ? (
                         <div className="px-1 py-2 space-y-2">
                           <div className="h-8 bg-[var(--glass-surface-subtle)] rounded-[14px] animate-pulse" />
@@ -601,35 +514,6 @@ export function ChatSidebar({
                           )}
                         </>
                       )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Subtle Divider + More Section */}
-            <div className="pt-2 border-t border-[var(--glass-divider)] space-y-1">
-              <div className="px-2.5 pb-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                More
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(true)}
-                className="yindra-press yindra-focus w-full flex items-center justify-between px-3 py-2 rounded-[14px] text-[13px] text-[var(--text-primary)]/85 hover:bg-[var(--glass-hover)] cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Settings className="w-4 h-4 text-[var(--text-secondary)]" />
-                  <span>Settings</span>
-                </span>
-              </button>
-
-              <div className="flex items-center justify-between px-3 py-1.5">
-                <span className="text-xs text-[var(--text-secondary)]">Theme</span>
-                <ThemeToggle
-                  variant="segmented"
-                  onThemeChange={onThemePreferenceChange}
-                />
               </div>
             </div>
           </div>

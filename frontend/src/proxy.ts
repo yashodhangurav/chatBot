@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 const SESSION_COOKIE_NAME = 'yindra_session';
-const PROTECTED_PAGE_PREFIXES = ['/profile'];
+const PROTECTED_PAGE_PREFIXES = ['/profile', '/codebase'];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

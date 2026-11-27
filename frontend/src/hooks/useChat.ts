@@ -8,6 +8,7 @@ import {
   ChatApiRequestMessage,
   ChatAttachment,
   ChatMessageItem,
+  CodebaseProject,
   Conversation,
   ProjectItem,
 } from '@/types/chat';
@@ -17,7 +18,15 @@ import {
   ChatMode,
 } from '@/types/agent';
 import { SafeUserDTO, ThemePreference } from '@/types/user';
-import { apiAi, apiAttachments, apiAuth, apiConversations, apiProjects, apiUsers } from '@/lib/api/client';
+import {
+  apiAi,
+  apiAttachments,
+  apiAuth,
+  apiCodebase,
+  apiConversations,
+  apiProjects,
+  apiUsers,
+} from '@/lib/api/client';
 import { useTheme } from '@/components/providers/ThemeProvider';
 
 export interface WorkspaceSummaryInfo {
@@ -63,6 +72,11 @@ function mapConversationSummary(c: Record<string, unknown>): Conversation {
     sharedAt: typeof c.sharedAt === 'number' ? c.sharedAt : null,
     projectId: typeof c.projectId === 'string' ? c.projectId : null,
     projectName: typeof c.projectName === 'string' ? c.projectName : null,
+    codebaseProjectId: typeof c.codebaseProjectId === 'string' ? c.codebaseProjectId : null,
+    codebaseProjectName: typeof c.codebaseProjectName === 'string' ? c.codebaseProjectName : null,
+    codebaseProjectMissing: Boolean(c.codebaseProjectMissing),
+    contextType:
+      c.contextType === 'codebase' ? 'codebase' : c.codebaseProjectId ? 'codebase' : 'general',
     lastMessageAt: Number(c.lastMessageAt || c.updatedAt || Date.now()),
   };
 }
@@ -195,6 +209,8 @@ export function useChat(options?: UseChatOptions) {
 
   const [models, setModels] = useState<AiModelInfo[]>([]);
   const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [codebaseProjects, setCodebaseProjects] = useState<CodebaseProject[]>([]);
+  const [draftCodebaseProjectId, setDraftCodebaseProjectId] = useState<string | null>(null);
   const [isLoadingModels, setIsLoadingModels] = useState<boolean>(true);
   const [defaultProvider, setDefaultProvider] = useState<AiProvider>(
     initialPrefs?.preferredProvider || 'gemini'
@@ -228,6 +244,9 @@ export function useChat(options?: UseChatOptions) {
   useEffect(() => {
     conversationsRef.current = conversations;
   }, [conversations]);
+
+  const requestedConversationIdRef = useRef<string | null>(null);
+  const requestedCodebaseProjectIdRef = useRef<string | null>(null);
 
   // Seed user's persisted DB theme into centralized ThemeProvider only when no local preference override exists
   useEffect(() => {
@@ -287,6 +306,19 @@ export function useChat(options?: UseChatOptions) {
     }
   }, []);
 
+  const refreshCodebaseProjects = useCallback(async () => {
+    try {
+      const res = await apiCodebase.listProjectsRaw();
+      if (handleUnauthorizedResponse(res) || !res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.projects)) {
+        setCodebaseProjects(data.projects as CodebaseProject[]);
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+  }, []);
+
   // Load models, projects & workspace summary independently on mount
   useEffect(() => {
     let cancelled = false;
@@ -331,7 +363,12 @@ export function useChat(options?: UseChatOptions) {
         }
       };
 
-      await Promise.allSettled([loadModels(), loadWorkspace(), refreshProjects()]);
+      await Promise.allSettled([
+        loadModels(),
+        loadWorkspace(),
+        refreshProjects(),
+        refreshCodebaseProjects(),
+      ]);
       if (!cancelled) {
         setIsLoadingModels(false);
       }
@@ -340,7 +377,7 @@ export function useChat(options?: UseChatOptions) {
     return () => {
       cancelled = true;
     };
-  }, [applyFetchedModels, refreshProjects]);
+  }, [applyFetchedModels, refreshProjects, refreshCodebaseProjects]);
 
   // Fetch single conversation's messages from backend
   const loadConversationDetails = useCallback(async (conversationId: string) => {
@@ -372,19 +409,34 @@ export function useChat(options?: UseChatOptions) {
       const fetchedMessages = Array.isArray(data?.messages)
         ? (data.messages as ChatMessageItem[])
         : [];
+      const summaryFromApi = data?.conversation
+        ? mapConversationSummary(data.conversation as Record<string, unknown>)
+        : null;
 
-      setConversations((prev) =>
-        prev.map((c) =>
-          c.id === conversationId
-            ? {
-                ...c,
-                ...(data.conversation || {}),
-                isUnlocked: true,
-                messages: fetchedMessages,
-              }
-            : c
-        )
-      );
+      setConversations((prev) => {
+        const exists = prev.some((c) => c.id === conversationId);
+        if (exists) {
+          return prev.map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  ...(summaryFromApi || {}),
+                  isUnlocked: true,
+                  messages: fetchedMessages,
+                }
+              : c
+          );
+        }
+        if (!summaryFromApi) return prev;
+        return sortConversationsList([
+          ...prev,
+          {
+            ...summaryFromApi,
+            isUnlocked: true,
+            messages: fetchedMessages,
+          },
+        ]);
+      });
 
       setMessagesPaginationMap((prev) => ({
         ...prev,
@@ -399,6 +451,27 @@ export function useChat(options?: UseChatOptions) {
       setIsLoadingMessages(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const convParamId = params.get('conversationId')?.trim() || null;
+    const projParamId = params.get('codebaseProjectId')?.trim() || null;
+    if (!convParamId && !projParamId) return;
+
+    const timer = window.setTimeout(() => {
+      if (projParamId) {
+        requestedCodebaseProjectIdRef.current = projParamId;
+        setDraftCodebaseProjectId(projParamId);
+      }
+      if (convParamId) {
+        requestedConversationIdRef.current = convParamId;
+        setActiveConversationId(convParamId);
+        void loadConversationDetails(convParamId);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadConversationDetails]);
 
   // Load conversations list from MongoDB (with debounced search + archive filter)
   useEffect(() => {
@@ -426,28 +499,55 @@ export function useChat(options?: UseChatOptions) {
         setConversations((prev) => {
           // Retain already-loaded messages in memory for unlocked matching conversations
           const prevMap = new Map(prev.map((p) => [p.id, p]));
-          return sortConversationsList(
-            summaries.map((s) => {
-              const existing = prevMap.get(s.id);
-              const keepMessages =
-                existing && existing.messages.length > 0 && (!s.isLocked || s.isUnlocked);
-              return keepMessages ? { ...s, messages: existing.messages } : s;
-            })
-          );
+          const nextList = summaries.map((s) => {
+            const existing = prevMap.get(s.id);
+            const keepMessages =
+              existing && existing.messages.length > 0 && (!s.isLocked || s.isUnlocked);
+            return keepMessages ? { ...s, messages: existing.messages } : s;
+          });
+          const preserveId =
+            requestedConversationIdRef.current || activeConversationIdRef.current;
+          if (
+            preserveId &&
+            !searchQuery.trim() &&
+            !showArchived &&
+            !nextList.some((c) => c.id === preserveId)
+          ) {
+            const existingActive = prevMap.get(preserveId);
+            if (existingActive) {
+              nextList.push(existingActive);
+            }
+          }
+          return sortConversationsList(nextList);
         });
 
         setConversationsHasMore(Boolean(data?.pagination?.hasMore));
         setConversationsNextCursor(data?.pagination?.nextCursor || null);
 
-        const currentActive = activeConversationIdRef.current;
-        if (currentActive && summaries.some((s) => s.id === currentActive)) {
-          const cached = conversationsRef.current.find((c) => c.id === currentActive);
+        const requestedConvId = requestedConversationIdRef.current;
+        if (requestedConvId) {
+          requestedConversationIdRef.current = null;
+          setActiveConversationId(requestedConvId);
+          const cached = conversationsRef.current.find((c) => c.id === requestedConvId);
           if (!cached || cached.messages.length === 0) {
-            await loadConversationDetails(currentActive);
+            await loadConversationDetails(requestedConvId);
           }
-        } else if (!currentActive && summaries.length > 0 && !searchQuery.trim() && !showArchived) {
-          setActiveConversationId(summaries[0].id);
-          await loadConversationDetails(summaries[0].id);
+        } else {
+          const currentActive = activeConversationIdRef.current;
+          if (currentActive) {
+            const cached = conversationsRef.current.find((c) => c.id === currentActive);
+            if (!cached || cached.messages.length === 0) {
+              await loadConversationDetails(currentActive);
+            }
+          } else if (
+            !requestedCodebaseProjectIdRef.current &&
+            summaries.length > 0 &&
+            !searchQuery.trim() &&
+            !showArchived
+          ) {
+            setActiveConversationId(summaries[0].id);
+            await loadConversationDetails(summaries[0].id);
+          }
         }
       } catch {
         // Fallback smoothly
@@ -544,6 +644,9 @@ export function useChat(options?: UseChatOptions) {
     activeConversation?.selectedProvider ?? defaultProvider;
   const selectedModel: string = activeConversation?.selectedModel ?? defaultModel;
   const chatMode: ChatMode = activeConversation?.chatMode ?? defaultChatMode;
+  const activeCodebaseProjectId: string | null = activeConversation
+    ? (activeConversation.codebaseProjectId ?? null)
+    : draftCodebaseProjectId;
 
   const persistUserPreferencePatch = useCallback(async (preferences: Record<string, unknown>) => {
     try {
@@ -596,6 +699,33 @@ export function useChat(options?: UseChatOptions) {
     [activeConversationId, persistUserPreferencePatch]
   );
 
+  const selectCodebaseProject = useCallback(
+    (codebaseProjectId: string | null) => {
+      const matchedName = codebaseProjectId
+        ? codebaseProjects.find((p) => p.id === codebaseProjectId)?.projectName || null
+        : null;
+
+      if (!activeConversationId) {
+        setDraftCodebaseProjectId(codebaseProjectId);
+        return;
+      }
+
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConversationId
+            ? {
+                ...c,
+                codebaseProjectId,
+                codebaseProjectName: matchedName,
+              }
+            : c
+        )
+      );
+      void apiConversations.update(activeConversationId, { codebaseProjectId });
+    },
+    [activeConversationId, codebaseProjects]
+  );
+
   const selectThemePreference = useCallback(
     (theme: ThemePreference) => {
       if (user) {
@@ -610,6 +740,8 @@ export function useChat(options?: UseChatOptions) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    requestedConversationIdRef.current = null;
+    requestedCodebaseProjectIdRef.current = null;
     isSendingRef.current = false;
     setIsLoading(false);
     setActiveConversationId(null);
@@ -621,6 +753,8 @@ export function useChat(options?: UseChatOptions) {
         abortControllerRef.current.abort();
         abortControllerRef.current = null;
       }
+      requestedConversationIdRef.current = null;
+      requestedCodebaseProjectIdRef.current = null;
       isSendingRef.current = false;
       setIsLoading(false);
       setConversations((prev) =>
@@ -1203,6 +1337,9 @@ export function useChat(options?: UseChatOptions) {
         overrideTarget?.model ?? currentActiveConv?.selectedModel ?? defaultModel;
       const targetMode: ChatMode =
         overrideTarget?.mode ?? currentActiveConv?.chatMode ?? defaultChatMode;
+      const targetCodebaseProjectId: string | null = currentActiveConv
+        ? (currentActiveConv.codebaseProjectId ?? null)
+        : draftCodebaseProjectId;
 
       const modelMeta =
         models.find((m) => m.provider === targetProvider && m.model === targetModel) ||
@@ -1383,6 +1520,7 @@ export function useChat(options?: UseChatOptions) {
             provider: targetProvider,
             model: targetModel,
             chatMode: targetMode,
+            ...(targetCodebaseProjectId ? { codebaseProjectId: targetCodebaseProjectId } : {}),
           });
           if (handleUnauthorizedResponse(createRes)) {
             isSendingRef.current = false;
@@ -1404,6 +1542,8 @@ export function useChat(options?: UseChatOptions) {
             selectedModel: targetModel,
             chatMode: targetMode,
             isArchived: false,
+            codebaseProjectId: createdData.conversation.codebaseProjectId ?? targetCodebaseProjectId,
+            codebaseProjectName: createdData.conversation.codebaseProjectName ?? null,
           };
 
           targetId = newId;
@@ -1610,6 +1750,7 @@ export function useChat(options?: UseChatOptions) {
             model: targetModel,
             messages: historyToSend,
             conversationId: targetId,
+            ...(targetCodebaseProjectId ? { codebaseProjectId: targetCodebaseProjectId } : {}),
           },
           controller.signal
         );
@@ -1728,6 +1869,7 @@ export function useChat(options?: UseChatOptions) {
       defaultProvider,
       defaultModel,
       defaultChatMode,
+      draftCodebaseProjectId,
       models,
       consumeAgentNdjsonStream,
     ]
@@ -1945,6 +2087,8 @@ export function useChat(options?: UseChatOptions) {
     loadOlderMessages,
     models,
     projects,
+    codebaseProjects,
+    activeCodebaseProjectId,
     isLoadingModels,
     selectedProvider,
     selectedModel,
@@ -1952,9 +2096,11 @@ export function useChat(options?: UseChatOptions) {
     workspaceInfo,
     selectModel,
     selectChatMode,
+    selectCodebaseProject,
     selectThemePreference,
     refreshModels,
     refreshProjects,
+    refreshCodebaseProjects,
     createProject,
     sendMessage,
     approveAgentAction,

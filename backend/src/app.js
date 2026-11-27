@@ -40,6 +40,9 @@ export function createApp() {
         'X-AI-Model',
         'X-Conversation-Id',
         'X-User-Message-Id',
+        'X-Codebase-Project-Id',
+        'X-Codebase-Search-Mode',
+        'X-Codebase-Citations',
         'Retry-After',
       ],
     })

@@ -5,6 +5,7 @@ import {
   AiModelInfo,
   AiProvider,
   ChatMessageItem,
+  CodebaseProject,
   Conversation,
   ProjectItem,
 } from '@/types/chat';
@@ -15,6 +16,7 @@ import { ChatInput } from './ChatInput';
 import { EmptyState } from './EmptyState';
 import { TypingIndicator } from './TypingIndicator';
 import {
+  AlertCircle,
   Archive,
   ArchiveRestore,
   ArrowDown,
@@ -103,6 +105,9 @@ interface ChatWindowProps {
   isLoadingModels?: boolean;
   chatMode?: ChatMode;
   onSelectChatMode?: (mode: ChatMode) => void;
+  codebaseProjects?: CodebaseProject[];
+  selectedCodebaseProjectId?: string | null;
+  onSelectCodebaseProject?: (projectId: string | null) => void;
   workspaceInfo?: WorkspaceSummaryInfo | null;
   onApproveAgentAction?: (
     messageId: string,
@@ -170,6 +175,9 @@ export function ChatWindow({
   isLoadingModels = false,
   chatMode = 'ask',
   onSelectChatMode,
+  codebaseProjects = [],
+  selectedCodebaseProjectId = null,
+  onSelectCodebaseProject,
   onApproveAgentAction,
   isSpeaking = false,
   isPaused = false,
@@ -1229,6 +1237,17 @@ export function ChatWindow({
           <EmptyState onSelectPrompt={handleSend} />
         ) : (
           <div className="py-6 flex-1 space-y-2">
+            {activeConversation?.codebaseProjectMissing && (
+              <div className="max-w-3xl mx-auto px-4 sm:px-6 pb-2">
+                <div className="flex items-start gap-2 rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-surface-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                  <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-[var(--text-muted)]" />
+                  <span>
+                    The linked codebase project was removed. Previous messages remain available, and
+                    you can select another indexed project below to continue.
+                  </span>
+                </div>
+              </div>
+            )}
             {hasMoreMessages && onLoadOlderMessages && (
               <div className="flex justify-center pb-3">
                 <GlassButton
@@ -1299,6 +1318,10 @@ export function ChatWindow({
             isLoadingModels={isLoadingModels}
             chatMode={chatMode}
             onSelectChatMode={onSelectChatMode}
+            codebaseProjects={codebaseProjects}
+            selectedCodebaseProjectId={selectedCodebaseProjectId}
+            activeConversationId={activeConversation?.id || null}
+            onSelectCodebaseProject={onSelectCodebaseProject}
           />
         </div>
       )}

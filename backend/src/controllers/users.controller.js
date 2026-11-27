@@ -1,5 +1,8 @@
 import { connectDB } from '../config/database.js';
 import {
+  CodebaseChunk,
+  CodebaseFile,
+  CodebaseProject,
   Conversation,
   Message,
   PasswordResetToken,
@@ -153,6 +156,9 @@ export async function deleteAccount(req, res, next) {
 
     await Promise.all([
       deleteStoredAttachmentFiles({ userId }),
+      CodebaseChunk.deleteMany({ userId }),
+      CodebaseFile.deleteMany({ userId }),
+      CodebaseProject.deleteMany({ userId }),
       Message.deleteMany({ userId }),
       Conversation.deleteMany({ userId }),
       Session.deleteMany({ userId }),

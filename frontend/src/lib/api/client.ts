@@ -4,6 +4,11 @@ import {
   ChatApiRequestMessage,
   ChatAttachment,
   ChatMessageItem,
+  CodebaseCitation,
+  CodebaseFileDetail,
+  CodebaseFileSummary,
+  CodebaseFileTreeNode,
+  CodebaseProject,
   Conversation,
   ModelCapabilities,
   ProjectItem,
@@ -144,6 +149,7 @@ export const apiConversations = {
     search?: string;
     cursor?: string;
     projectId?: string;
+    codebaseProjectId?: string;
   }) => {
     const query = new URLSearchParams({
       limit: String(params.limit ?? 25),
@@ -152,6 +158,7 @@ export const apiConversations = {
     if (params.search?.trim()) query.set('search', params.search.trim());
     if (params.cursor) query.set('cursor', params.cursor);
     if (params.projectId) query.set('projectId', params.projectId);
+    if (params.codebaseProjectId) query.set('codebaseProjectId', params.codebaseProjectId);
     return apiRawFetch(`/conversations?${query.toString()}`);
   },
 
@@ -161,6 +168,7 @@ export const apiConversations = {
     model?: string;
     chatMode?: ChatMode;
     projectId?: string | null;
+    codebaseProjectId?: string | null;
   }) =>
     apiRawFetch('/conversations', {
       method: 'POST',
@@ -177,6 +185,7 @@ export const apiConversations = {
       isArchived?: boolean;
       isPinned?: boolean;
       projectId?: string | null;
+      codebaseProjectId?: string | null;
       provider?: AiProvider;
       model?: string;
       chatMode?: ChatMode;
@@ -296,6 +305,7 @@ export const apiAi = {
       model: string;
       messages: ChatApiRequestMessage[];
       conversationId?: string;
+      codebaseProjectId?: string | null;
     },
     signal?: AbortSignal
   ) =>
@@ -336,4 +346,115 @@ export const apiAi = {
     }),
 };
 
-export type { Conversation, ChatMessageItem, ProjectItem, ChatAttachment, ModelCapabilities };
+export const apiCodebase = {
+  uploadZip: (file: File, projectName?: string) => {
+    const formData = new FormData();
+    formData.append('archive', file, file.name);
+    if (projectName && projectName.trim()) {
+      formData.set('projectName', projectName.trim());
+    }
+    return fetch(buildApiUrl('/codebase/upload'), {
+      method: 'POST',
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: formData,
+      credentials: 'include',
+      cache: 'no-store',
+    });
+  },
+
+  connectGithub: (body: { repositoryUrl: string; projectName?: string; branch?: string }) =>
+    apiRawFetch('/codebase/github', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listProjects: () => apiRequest<{ projects: CodebaseProject[] }>('/codebase/projects'),
+
+  listProjectsRaw: () => apiRawFetch('/codebase/projects'),
+
+  getProject: (projectId: string) =>
+    apiRequest<{ project: CodebaseProject }>(`/codebase/projects/${projectId}`),
+
+  getFiles: (projectId: string, search?: string) => {
+    const query = search ? `?search=${encodeURIComponent(search)}` : '';
+    return apiRequest<{
+      files: CodebaseFileSummary[];
+      tree: CodebaseFileTreeNode[];
+      totalCount: number;
+    }>(`/codebase/projects/${projectId}/files${query}`);
+  },
+
+  getFileContent: (projectId: string, filePath: string) =>
+    apiRequest<{ file: CodebaseFileDetail }>(
+      `/codebase/projects/${projectId}/files?filePath=${encodeURIComponent(filePath)}`
+    ),
+
+  getStatus: (projectId: string) =>
+    apiRequest<{
+      project: CodebaseProject;
+      indexingActive: boolean;
+      stalled?: boolean;
+      embeddingHealth: {
+        available: boolean;
+        provider: string;
+        model: string;
+        dimensions?: number | null;
+        reason: string;
+      };
+      atlasVectorSearch: {
+        enabled: boolean;
+        indexName: string;
+        modeActive: string;
+        setupGuide?: unknown;
+      };
+    }>(`/codebase/projects/${projectId}/status`),
+
+  reindex: (projectId: string) =>
+    apiRawFetch(`/codebase/projects/${projectId}/index`, {
+      method: 'POST',
+    }),
+
+  cancel: (projectId: string) =>
+    apiRawFetch(`/codebase/projects/${projectId}/cancel`, {
+      method: 'POST',
+    }),
+
+  deleteProject: (projectId: string) =>
+    apiRawFetch(`/codebase/projects/${projectId}`, {
+      method: 'DELETE',
+    }),
+
+  streamChat: (
+    projectId: string,
+    body: {
+      provider: AiProvider;
+      model: string;
+      messages: ChatApiRequestMessage[];
+      conversationId?: string;
+      selectedFilePath?: string | null;
+      saveMessages?: boolean;
+      createConversationIfMissing?: boolean;
+    },
+    signal?: AbortSignal
+  ) =>
+    apiRawFetch(`/codebase/projects/${projectId}/chat`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    }),
+};
+
+export type {
+  Conversation,
+  ChatMessageItem,
+  ProjectItem,
+  ChatAttachment,
+  ModelCapabilities,
+  CodebaseProject,
+  CodebaseFileSummary,
+  CodebaseFileTreeNode,
+  CodebaseFileDetail,
+  CodebaseCitation,
+};

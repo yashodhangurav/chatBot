@@ -25,6 +25,24 @@ body {
   background-image: var(--canvas-gradient);
 }
 
+/* Lightweight Non-Blur Card for Scrolling Feeds (avoids GPU backdrop-filter thrash during scroll) */
+.yindra-scroll-card {
+  background-color: var(--glass-surface-subtle);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight-inset);
+}
+
+.yindra-scroll-region {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+}
+
+.yindra-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
 /* Liquid Glass Glossy Surface Primitives (with progressive enhancement fallback) */
 .glass-surface {
   background-color: var(--glass-surface);

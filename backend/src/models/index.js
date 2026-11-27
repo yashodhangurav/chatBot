@@ -5,3 +5,6 @@ export { Project } from './Project.js';
 export { Conversation } from './Conversation.js';
 export { Message } from './Message.js';
 export { Attachment } from './Attachment.js';
+export { CodebaseProject } from './CodebaseProject.js';
+export { CodebaseFile } from './CodebaseFile.js';
+export { CodebaseChunk } from './CodebaseChunk.js';

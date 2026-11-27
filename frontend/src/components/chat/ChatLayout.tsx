@@ -135,6 +135,8 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
     loadOlderMessages,
     models,
     projects,
+    codebaseProjects,
+    activeCodebaseProjectId,
     isLoadingModels,
     selectedProvider,
     selectedModel,
@@ -142,7 +144,7 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
     workspaceInfo,
     selectModel,
     selectChatMode,
-    selectThemePreference,
+    selectCodebaseProject,
     refreshModels,
     createProject,
     sendMessage,
@@ -164,7 +166,6 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
     moveConversationToProject,
     archiveConversation,
     deleteConversation,
-    clearAllConversations,
     logout,
   } = useChat({
     initialUser,
@@ -217,11 +218,6 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
     [deleteConversation, tts]
   );
 
-  const handleClearAll = useCallback(() => {
-    tts.stop();
-    clearAllConversations();
-  }, [clearAllConversations, tts]);
-
   const handleClearCurrent = useCallback(() => {
     tts.stop();
     clearCurrentConversation();
@@ -244,8 +240,6 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
         onRenameConversation={renameConversation}
         onTogglePinConversation={togglePinConversation}
         onArchiveConversation={archiveConversation}
-        onClearCurrent={handleClearCurrent}
-        onClearAll={handleClearAll}
         searchQuery={searchQuery}
         onChangeSearchQuery={setSearchQuery}
         showArchived={showArchived}
@@ -260,17 +254,6 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
         isCollapsedDesktop={isCollapsedDesktop}
         onToggleDesktop={() => setIsCollapsedDesktop((prev) => !prev)}
         isLoaded={isLoaded}
-        models={models}
-        voices={tts.voices}
-        selectedVoice={tts.selectedVoice}
-        isIndianVoice={tts.isIndianVoice}
-        rate={tts.rate}
-        autoSpeak={autoSpeak}
-        onSelectVoice={tts.setVoice}
-        onChangeRate={tts.setRate}
-        onTestVoice={(text) => tts.speak(text, 'test')}
-        onToggleAutoSpeak={toggleAutoSpeak}
-        onThemePreferenceChange={selectThemePreference}
       />
 
       {/* Main Chat Canvas */}
@@ -308,6 +291,9 @@ export function ChatLayout({ initialUser = null }: ChatLayoutProps) {
         isLoadingModels={isLoadingModels}
         chatMode={chatMode}
         onSelectChatMode={selectChatMode}
+        codebaseProjects={codebaseProjects}
+        selectedCodebaseProjectId={activeCodebaseProjectId}
+        onSelectCodebaseProject={selectCodebaseProject}
         workspaceInfo={workspaceInfo}
         onApproveAgentAction={approveAgentAction}
         isSpeaking={tts.isSpeaking}

@@ -1,5 +1,6 @@
+import mongoose from 'mongoose';
 import { connectDB } from '../config/database.js';
-import { Attachment, Conversation, Message } from '../models/index.js';
+import { Attachment, CodebaseChunk, CodebaseProject, Conversation, Message } from '../models/index.js';
 import { validateConversationOwnership } from '../middleware/auth.middleware.js';
 import {
   executeProviderStream,
@@ -8,6 +9,15 @@ import {
 } from '../services/ai/aiProvider.service.js';
 import { validateProviderAndModel } from '../services/ai/models.service.js';
 import { resolveMessagesWithAttachments } from '../services/attachments/attachmentStorage.service.js';
+import {
+  isProjectStatusActive,
+  isProjectStatusCompleted,
+  reconcileStaleCodebaseProject,
+} from '../services/codebase/indexing.service.js';
+import {
+  buildCodebaseSystemInstruction,
+  retrieveCodebaseContext,
+} from '../services/codebase/retrieval.service.js';
 import { collectProjectContext } from '../services/agent/contextManager.service.js';
 import { createDefaultToolRegistry } from '../services/agent/tools.service.js';
 import {
@@ -150,6 +160,8 @@ export async function streamChat(req, res) {
       provider,
       systemInstruction,
       conversationId,
+      codebaseProjectId,
+      selectedFilePath = null,
       saveMessages = true,
       createConversationIfMissing = false,
     } = body;
@@ -171,6 +183,12 @@ export async function streamChat(req, res) {
     let resolvedConversationId = null;
     let resolvedConversationUserId = req.auth.user.id;
     let currentConversationTitle = 'New Chat';
+    let targetCodebaseProjectId =
+      codebaseProjectId !== undefined
+        ? codebaseProjectId
+          ? String(codebaseProjectId).trim()
+          : null
+        : undefined;
 
     if (conversationId) {
       const ownership = await validateConversationOwnership(
@@ -191,9 +209,71 @@ export async function streamChat(req, res) {
       resolvedConversationId = String(ownership.conversation._id);
       resolvedConversationUserId = String(ownership.conversation.userId);
       currentConversationTitle = ownership.conversation.title;
+      if (targetCodebaseProjectId === undefined) {
+        targetCodebaseProjectId = ownership.conversation.codebaseProjectId
+          ? String(ownership.conversation.codebaseProjectId)
+          : null;
+      }
     }
 
     await connectDB();
+
+    let activeCodebaseProject = null;
+    let codebaseRetrieval = null;
+    let effectiveSystemInstruction = systemInstruction;
+
+    if (targetCodebaseProjectId) {
+      if (!mongoose.Types.ObjectId.isValid(targetCodebaseProjectId)) {
+        return res.status(400).json({ error: 'Invalid codebase project ID.' });
+      }
+      const rawProject = await CodebaseProject.findById(targetCodebaseProjectId).lean();
+      if (!rawProject) {
+        return res.status(404).json({ error: 'Selected codebase project not found.' });
+      }
+      if (
+        String(rawProject.userId) !== String(req.auth.user.id) &&
+        req.auth.user.role !== 'admin'
+      ) {
+        return res.status(403).json({ error: 'You do not have access to this codebase project.' });
+      }
+      const cbProject = await reconcileStaleCodebaseProject(rawProject);
+      const storedChunksCount = await CodebaseChunk.countDocuments({
+        projectId: cbProject._id,
+        userId: cbProject.userId,
+      });
+      if (!isProjectStatusCompleted(cbProject.status)) {
+        if (isProjectStatusActive(cbProject.status)) {
+          return res.status(409).json({
+            error: 'Your project is still being indexed. Please wait until indexing is complete.',
+          });
+        }
+        if (storedChunksCount === 0) {
+          return res.status(409).json({
+            error:
+              cbProject.indexingError ||
+              'Project indexing has not completed yet. Please retry indexing first.',
+          });
+        }
+      }
+      activeCodebaseProject = cbProject;
+      const latestUserMessage =
+        [...messages].reverse().find((m) => m.role === 'user') || messages[messages.length - 1];
+      codebaseRetrieval = await retrieveCodebaseContext({
+        project: cbProject,
+        query: latestUserMessage?.content || '',
+        selectedFilePath: typeof selectedFilePath === 'string' ? selectedFilePath : null,
+        limit: 10,
+      });
+      const groundedPrompt = buildCodebaseSystemInstruction({
+        project: cbProject,
+        retrieval: codebaseRetrieval,
+        selectedFilePath: typeof selectedFilePath === 'string' ? selectedFilePath : null,
+      });
+      effectiveSystemInstruction =
+        typeof systemInstruction === 'string' && systemInstruction.trim()
+          ? `${groundedPrompt}\n\nAdditional Context:\n${systemInstruction.trim()}`
+          : groundedPrompt;
+    }
 
     const capabilities = await getEffectiveModelCapabilities(
       validatedTarget.provider,
@@ -217,6 +297,51 @@ export async function streamChat(req, res) {
       });
     }
 
+    const providerResult = await executeProviderStream({
+      provider: validatedTarget.provider,
+      model: validatedTarget.model,
+      messages: resolvedMessages,
+      systemInstruction: effectiveSystemInstruction,
+      signal: abortController.signal,
+    });
+
+    const iterator = providerResult.stream[Symbol.asyncIterator]();
+    let firstChunk = null;
+    try {
+      firstChunk = await iterator.next();
+    } catch (firstChunkErr) {
+      try {
+        await iterator.return?.();
+      } catch {
+        // Safe cleanup
+      }
+      throw firstChunkErr;
+    }
+
+    if (
+      !firstChunk ||
+      (firstChunk.done && !firstChunk.value) ||
+      (!firstChunk.value && !firstChunk.done && abortController.signal.aborted)
+    ) {
+      if (firstChunk?.done && !firstChunk.value) {
+        try {
+          await iterator.return?.();
+        } catch {
+          // Safe cleanup
+        }
+        throw new Error(
+          `AI provider (${validatedTarget.provider}) returned an empty response. Please try again.`
+        );
+      }
+    }
+
+    let createdNewConversation = false;
+    let savedUserMessageId = null;
+    let userMessageCreatedAtMs = Date.now();
+    const savedAttachmentIds = (latestResolved?.attachmentSummaries || [])
+      .map((a) => a.attachmentId)
+      .filter(Boolean);
+
     if (!resolvedConversationId && createConversationIfMissing) {
       const firstUserMessage = messages.find((m) => m.role === 'user');
       const fallbackTitle = firstUserMessage?.content?.trim()
@@ -230,17 +355,21 @@ export async function streamChat(req, res) {
         selectedModel: validatedTarget.model,
         chatMode: 'ask',
         isArchived: false,
-        lastMessageAt: new Date(),
+        codebaseProjectId: activeCodebaseProject ? activeCodebaseProject._id : null,
+        contextType: activeCodebaseProject ? 'codebase' : 'general',
+        lastMessageAt: new Date(userMessageCreatedAtMs),
       });
       resolvedConversationId = String(created._id);
+      resolvedConversationUserId = String(created.userId);
       currentConversationTitle = created.title;
+      createdNewConversation = true;
     }
 
     const latestMessage = messages[messages.length - 1];
-    let savedUserMessageId = null;
 
     if (resolvedConversationId && saveMessages && latestMessage.role === 'user') {
-      const now = new Date();
+      userMessageCreatedAtMs = Date.now();
+      const now = new Date(userMessageCreatedAtMs);
       const storedContent =
         latestMessage.content?.trim() ||
         (latestHasImage ? 'Please analyze the attached image(s).' : 'Please analyze the attached file(s).');
@@ -259,9 +388,6 @@ export async function streamChat(req, res) {
       });
       savedUserMessageId = String(userMsgDoc._id);
 
-      const savedAttachmentIds = (latestResolved?.attachmentSummaries || [])
-        .map((a) => a.attachmentId)
-        .filter(Boolean);
       if (savedAttachmentIds.length > 0) {
         await Attachment.updateMany(
           { _id: { $in: savedAttachmentIds }, userId: resolvedConversationUserId },
@@ -275,6 +401,12 @@ export async function streamChat(req, res) {
         chatMode: 'ask',
         lastMessageAt: now,
       };
+      if (codebaseProjectId !== undefined) {
+        convUpdates.codebaseProjectId = activeCodebaseProject ? activeCodebaseProject._id : null;
+        convUpdates.contextType = activeCodebaseProject ? 'codebase' : 'general';
+      } else if (activeCodebaseProject) {
+        convUpdates.contextType = 'codebase';
+      }
       if (currentConversationTitle === 'New Chat') {
         const titleSeed =
           latestMessage.content?.trim() ||
@@ -285,17 +417,6 @@ export async function streamChat(req, res) {
       await Conversation.updateOne({ _id: resolvedConversationId }, { $set: convUpdates });
     }
 
-    const providerResult = await executeProviderStream({
-      provider: validatedTarget.provider,
-      model: validatedTarget.model,
-      messages: resolvedMessages,
-      systemInstruction,
-      signal: abortController.signal,
-    });
-
-    const iterator = providerResult.stream[Symbol.asyncIterator]();
-    const firstChunk = await iterator.next();
-
     res.status(200);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -304,18 +425,35 @@ export async function streamChat(req, res) {
     res.setHeader('X-AI-Model', validatedTarget.model);
     if (resolvedConversationId) res.setHeader('X-Conversation-Id', resolvedConversationId);
     if (savedUserMessageId) res.setHeader('X-User-Message-Id', savedUserMessageId);
+    if (activeCodebaseProject && codebaseRetrieval) {
+      res.setHeader('X-Codebase-Project-Id', String(activeCodebaseProject._id));
+      res.setHeader('X-Codebase-Search-Mode', codebaseRetrieval.searchMethodUsed);
+      try {
+        const compactCitations = (codebaseRetrieval.citations || []).slice(0, 8).map((c) => ({
+          filePath: c.filePath,
+          startLine: c.startLine,
+          endLine: c.endLine,
+        }));
+        const encoded = encodeURIComponent(JSON.stringify(compactCitations));
+        if (encoded.length <= 3500) {
+          res.setHeader('X-Codebase-Citations', encoded);
+        }
+      } catch {
+        // Ignore header serialization issues
+      }
+    }
     res.flushHeaders?.();
 
     let hadStreamError = false;
     let accumulatedAssistantText = '';
 
     try {
-      if (!firstChunk.done && firstChunk.value && !abortController.signal.aborted) {
+      if (firstChunk && !firstChunk.done && firstChunk.value && !abortController.signal.aborted) {
         accumulatedAssistantText += firstChunk.value;
         res.write(firstChunk.value);
       }
 
-      if (!firstChunk.done) {
+      if (firstChunk && !firstChunk.done) {
         while (!abortController.signal.aborted && !res.writableEnded) {
           const nextChunk = await iterator.next();
           if (nextChunk.done || abortController.signal.aborted || res.writableEnded) break;
@@ -339,15 +477,19 @@ export async function streamChat(req, res) {
         // Safe cleanup
       }
 
-      if (
+      const trimmedAssistantText = accumulatedAssistantText.trim();
+      const shouldPersistAssistant =
         resolvedConversationId &&
         saveMessages &&
-        !hadStreamError &&
-        accumulatedAssistantText.trim().length > 0
-      ) {
+        trimmedAssistantText.length > 0 &&
+        (!hadStreamError || (abortController.signal.aborted && trimmedAssistantText.length >= 20));
+
+      if (shouldPersistAssistant) {
         try {
           await connectDB();
-          const now = new Date();
+          const assistantCreatedAt = new Date(
+            Math.max(Date.now(), userMessageCreatedAtMs + 1)
+          );
           await Message.create({
             conversationId: resolvedConversationId,
             userId: resolvedConversationUserId,
@@ -356,7 +498,7 @@ export async function streamChat(req, res) {
             provider: validatedTarget.provider,
             model: validatedTarget.model,
             mode: 'ask',
-            createdAt: now,
+            createdAt: assistantCreatedAt,
           });
           await Conversation.updateOne(
             { _id: resolvedConversationId },
@@ -364,14 +506,38 @@ export async function streamChat(req, res) {
               $set: {
                 provider: validatedTarget.provider,
                 selectedModel: validatedTarget.model,
-                lastMessageAt: now,
+                lastMessageAt: assistantCreatedAt,
+                ...(activeCodebaseProject
+                  ? { contextType: 'codebase', codebaseProjectId: activeCodebaseProject._id }
+                  : {}),
               },
             }
           );
         } catch (dbErr) {
-          console.warn(
+          console.error(
             '[Chat Persistence] Failed to save assistant message:',
             dbErr instanceof Error ? dbErr.message : 'Unknown error'
+          );
+        }
+      } else if (saveMessages && (savedUserMessageId || createdNewConversation)) {
+        try {
+          await connectDB();
+          if (savedAttachmentIds.length > 0) {
+            await Attachment.updateMany(
+              { _id: { $in: savedAttachmentIds }, userId: resolvedConversationUserId },
+              { $set: { conversationId: null, messageId: null } }
+            );
+          }
+          if (savedUserMessageId) {
+            await Message.deleteOne({ _id: savedUserMessageId });
+          }
+          if (createdNewConversation && resolvedConversationId) {
+            await Conversation.deleteOne({ _id: resolvedConversationId });
+          }
+        } catch (rollbackErr) {
+          console.error(
+            '[Chat Persistence] Failed to roll back empty turn:',
+            rollbackErr instanceof Error ? rollbackErr.message : 'Unknown error'
           );
         }
       }

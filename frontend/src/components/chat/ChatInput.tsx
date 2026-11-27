@@ -1,11 +1,22 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import NextImage from 'next/image';
-import { Languages, AudioLines, FileCode2, FileText, X } from 'lucide-react';
+import {
+  Languages,
+  AudioLines,
+  Check,
+  FileCode2,
+  FileText,
+  FolderCode,
+  Image as ImageIcon,
+  Paperclip,
+  X,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSpeechRecognition, SpeechLanguage } from '@/hooks/useSpeechRecognition';
-import { AiModelInfo, AiProvider } from '@/types/chat';
+import { AiModelInfo, AiProvider, CodebaseProject } from '@/types/chat';
 import { ChatMode } from '@/types/agent';
 import { ModelSelector } from './ModelSelector';
 
@@ -65,6 +76,59 @@ const ALLOWED_TEXT_EXTS = new Set([
   '.svg',
 ]);
 
+const ALLOWED_TEXT_ACCEPT =
+  '.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.sql,.css,.scss,.html,.htm,.sh,.zsh,.log,.svg';
+const ALL_SUPPORTED_ACCEPT =
+  `image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp,.pdf,application/pdf,${ALLOWED_TEXT_ACCEPT}`;
+
+type UploadFilterKind = 'jpeg' | 'png' | 'webp' | 'pdf' | 'code' | 'all';
+
+interface UploadTypeOption {
+  kind: UploadFilterKind;
+  label: string;
+  subtitle: string;
+  accept: string;
+}
+
+const UPLOAD_TYPE_OPTIONS: UploadTypeOption[] = [
+  {
+    kind: 'jpeg',
+    label: 'JPEG Image',
+    subtitle: '.jpg, .jpeg',
+    accept: '.jpg,.jpeg,image/jpeg',
+  },
+  {
+    kind: 'png',
+    label: 'PNG Image',
+    subtitle: '.png',
+    accept: '.png,image/png',
+  },
+  {
+    kind: 'webp',
+    label: 'WEBP Image',
+    subtitle: '.webp',
+    accept: '.webp,image/webp',
+  },
+  {
+    kind: 'pdf',
+    label: 'PDF Document',
+    subtitle: '.pdf',
+    accept: '.pdf,application/pdf',
+  },
+  {
+    kind: 'code',
+    label: 'Code / Text File',
+    subtitle: '.txt, .md, .json, .js, .py',
+    accept: ALLOWED_TEXT_ACCEPT,
+  },
+  {
+    kind: 'all',
+    label: 'All Supported Files',
+    subtitle: 'Images, PDF & code',
+    accept: ALL_SUPPORTED_ACCEPT,
+  },
+];
+
 function getFileExtension(name: string): string {
   const idx = name.lastIndexOf('.');
   return idx >= 0 ? name.slice(idx).toLowerCase() : '';
@@ -102,6 +166,11 @@ interface ChatInputProps {
   // Agent / Ask Mode Props
   chatMode?: ChatMode;
   onSelectChatMode?: (mode: ChatMode) => void;
+  // Codebase Intelligence Project Selector Props
+  codebaseProjects?: CodebaseProject[];
+  selectedCodebaseProjectId?: string | null;
+  activeConversationId?: string | null;
+  onSelectCodebaseProject?: (projectId: string | null) => void;
 }
 
 // ----------------------------------------------------------------------
@@ -489,6 +558,10 @@ export function ChatInput({
   isLoadingModels = false,
   chatMode = 'ask',
   onSelectChatMode,
+  codebaseProjects = [],
+  selectedCodebaseProjectId = null,
+  activeConversationId = null,
+  onSelectCodebaseProject,
 }: ChatInputProps) {
   const [content, setContent] = useState('');
   const [isFocusedExpanded, setIsFocusedExpanded] = useState(false);
@@ -496,6 +569,8 @@ export function ChatInput({
 
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+  const [isUploadMenuOpen, setIsUploadMenuOpen] = useState<boolean>(false);
+  const [isCodebaseMenuOpen, setIsCodebaseMenuOpen] = useState<boolean>(false);
   const [activeAttachment, setActiveAttachment] = useState<{
     attachment: AttachmentItem;
     rect: DOMRect;
@@ -511,6 +586,9 @@ export function ChatInput({
   const topFadeRef = useRef<HTMLDivElement>(null);
   const bottomFadeRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadMenuRef = useRef<HTMLDivElement>(null);
+  const codebaseMenuRef = useRef<HTMLDivElement>(null);
+  const activeUploadFilterRef = useRef<UploadFilterKind>('all');
   const thumbRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
   const attachmentsRef = useRef<AttachmentItem[]>([]);
 
@@ -792,11 +870,40 @@ export function ChatInput({
     if (internalContainerRef.current && internalContainerRef.current.contains(e.relatedTarget as Node)) {
       return;
     }
+    setIsUploadMenuOpen(false);
     if (content.trim() === '' && !hasAttachments && !isListening && !isLoading) {
       setIsSmoothResize(false);
       setIsFocusedExpanded(false);
     }
   };
+
+  useEffect(() => {
+    if (!isUploadMenuOpen && !isCodebaseMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (isUploadMenuOpen && uploadMenuRef.current && !uploadMenuRef.current.contains(e.target as Node)) {
+        setIsUploadMenuOpen(false);
+      }
+      if (
+        isCodebaseMenuOpen &&
+        codebaseMenuRef.current &&
+        !codebaseMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsCodebaseMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsUploadMenuOpen(false);
+        setIsCodebaseMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [isUploadMenuOpen, isCodebaseMenuOpen]);
 
   const expand = () => {
     if (disabled) return;
@@ -804,9 +911,19 @@ export function ChatInput({
     setIsFocusedExpanded(true);
   };
 
-  const openFileChooser = (e: React.MouseEvent) => {
+  const toggleUploadMenu = (e: React.MouseEvent) => {
     e.stopPropagation();
-    fileInputRef.current?.click();
+    if (isInputDisabled || attachments.length >= MAX_ATTACHMENTS) return;
+    setIsUploadMenuOpen((prev) => !prev);
+  };
+
+  const handleSelectUploadType = (option: UploadTypeOption) => {
+    setIsUploadMenuOpen(false);
+    activeUploadFilterRef.current = option.kind;
+    if (fileInputRef.current) {
+      fileInputRef.current.accept = option.accept;
+      fileInputRef.current.click();
+    }
   };
 
   const handleFilesChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -831,6 +948,8 @@ export function ChatInput({
       setIsSmoothResize(true);
     }
 
+    const selectedFilter = activeUploadFilterRef.current;
+
     for (const file of accepted) {
       const id = `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`;
       const ext = getFileExtension(file.name);
@@ -838,6 +957,34 @@ export function ChatInput({
 
       if (file.size <= 0) {
         setAttachmentNotice(`"${file.name}" is empty. Please upload a valid non-empty file.`);
+        continue;
+      }
+
+      // Enforce user's chosen upload file type when a specific format was selected in the + menu
+      if (selectedFilter === 'jpeg' && ext !== '.jpg' && ext !== '.jpeg' && mime !== 'image/jpeg') {
+        setAttachmentNotice(`Please select a valid JPEG (.jpg or .jpeg) image instead of "${file.name}".`);
+        continue;
+      }
+      if (selectedFilter === 'png' && ext !== '.png' && mime !== 'image/png') {
+        setAttachmentNotice(`Please select a valid PNG (.png) image instead of "${file.name}".`);
+        continue;
+      }
+      if (selectedFilter === 'webp' && ext !== '.webp' && mime !== 'image/webp') {
+        setAttachmentNotice(`Please select a valid WEBP (.webp) image instead of "${file.name}".`);
+        continue;
+      }
+      if (selectedFilter === 'pdf' && ext !== '.pdf' && mime !== 'application/pdf') {
+        setAttachmentNotice(`Please select a valid PDF (.pdf) file instead of "${file.name}".`);
+        continue;
+      }
+      if (
+        selectedFilter === 'code' &&
+        !ALLOWED_TEXT_EXTS.has(ext) &&
+        !mime.startsWith('text/') &&
+        mime !== 'application/json' &&
+        mime !== 'application/xml'
+      ) {
+        setAttachmentNotice(`"${file.name}" is not a supported code or text file.`);
         continue;
       }
 
@@ -1003,7 +1150,7 @@ export function ChatInput({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp,.pdf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.sql,.css,.scss,.html,.htm,.sh,.zsh,.log,.svg"
+            accept={ALL_SUPPORTED_ACCEPT}
             multiple
             onChange={handleFilesChosen}
             className="hidden"
@@ -1206,6 +1353,112 @@ export function ChatInput({
                     direction="up"
                   />
                 )}
+
+                {onSelectCodebaseProject &&
+                  (codebaseProjects.length > 0 || selectedCodebaseProjectId) && (
+                    <div className="relative flex-shrink-0" ref={codebaseMenuRef}>
+                      <button
+                        type="button"
+                        disabled={isLoading}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsCodebaseMenuOpen((prev) => !prev);
+                        }}
+                        title="Select indexed Codebase project for grounded Q&A"
+                        aria-label="Select Codebase project context"
+                        aria-expanded={isCodebaseMenuOpen}
+                        className={cn(
+                          'yindra-press yindra-focus flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50',
+                          selectedCodebaseProjectId
+                            ? 'bg-[var(--glass-active)] border border-[var(--glass-border)] text-[var(--text-primary)]'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--glass-hover)] hover:text-[var(--text-primary)]'
+                        )}
+                      >
+                        <FolderCode className="w-3.5 h-3.5 flex-shrink-0" />
+                        <span className="max-w-[84px] truncate hidden sm:inline">
+                          {selectedCodebaseProjectId
+                            ? codebaseProjects.find((p) => p.id === selectedCodebaseProjectId)
+                                ?.projectName || 'Project'
+                            : 'Codebase'}
+                        </span>
+                      </button>
+
+                      {isCodebaseMenuOpen && (
+                        <div
+                          role="menu"
+                          aria-label="Select codebase project"
+                          className="yindra-popover-enter glass-surface-elevated absolute left-0 bottom-full mb-2.5 z-50 w-60 rounded-[18px] p-1.5 space-y-0.5"
+                        >
+                          <div className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                            Project Context
+                          </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectCodebaseProject(null);
+                              setIsCodebaseMenuOpen(false);
+                            }}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[12px] text-left text-xs text-[var(--text-primary)] hover:bg-[var(--glass-hover)] cursor-pointer"
+                          >
+                            <span>None (Standard Chat)</span>
+                            {!selectedCodebaseProjectId && (
+                              <Check className="w-3.5 h-3.5 text-[var(--status-online)]" />
+                            )}
+                          </button>
+
+                          {codebaseProjects.map((proj) => (
+                            <button
+                              key={proj.id}
+                              type="button"
+                              role="menuitem"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectCodebaseProject(proj.id);
+                                setIsCodebaseMenuOpen(false);
+                              }}
+                              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[12px] text-left hover:bg-[var(--glass-hover)] cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium text-[var(--text-primary)] truncate">
+                                  {proj.projectName}
+                                </p>
+                                <p className="text-[10px] text-[var(--text-muted)] truncate">
+                                  {proj.indexedFiles} files · {proj.status}
+                                </p>
+                              </div>
+                              {selectedCodebaseProjectId === proj.id && (
+                                <Check className="w-3.5 h-3.5 text-[var(--status-online)] flex-shrink-0" />
+                              )}
+                            </button>
+                          ))}
+
+                          <div className="pt-1 mt-1 border-t border-[var(--glass-divider)]">
+                            <Link
+                              href={(() => {
+                                const q = new URLSearchParams();
+                                if (selectedCodebaseProjectId) {
+                                  q.set('projectId', selectedCodebaseProjectId);
+                                }
+                                if (activeConversationId) {
+                                  q.set('conversationId', activeConversationId);
+                                }
+                                const qs = q.toString();
+                                return qs ? `/codebase?${qs}` : '/codebase';
+                              })()}
+                              className="block px-2.5 py-1.5 rounded-[12px] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-hover)]"
+                            >
+                              Open Codebase Workspace
+                            </Link>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
               </div>
 
               {/* Right Group: Language, Voice Mode, Attachments (+) */}
@@ -1245,17 +1498,72 @@ export function ChatInput({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={openFileChooser}
-                  disabled={isInputDisabled || attachments.length >= MAX_ATTACHMENTS}
-                  aria-label="Attach code files or images"
-                  title="Attach files or images"
-                  className="yindra-press yindra-focus flex size-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-hover)] cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  <PlusIcon />
-                </button>
+                <div className="relative" ref={uploadMenuRef}>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={toggleUploadMenu}
+                    disabled={isInputDisabled || attachments.length >= MAX_ATTACHMENTS}
+                    aria-label="Choose file type to attach"
+                    aria-expanded={isUploadMenuOpen}
+                    aria-haspopup="menu"
+                    title="Attach file (choose JPEG, PNG, WEBP, PDF, or Code)"
+                    className={cn(
+                      'yindra-press yindra-focus flex size-7 items-center justify-center rounded-full cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
+                      isUploadMenuOpen
+                        ? 'bg-[var(--glass-active)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--glass-hover)]'
+                    )}
+                  >
+                    <PlusIcon />
+                  </button>
+
+                  {isUploadMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Select file type to upload"
+                      className="yindra-popover-enter glass-surface-elevated absolute right-0 bottom-full mb-2.5 z-50 w-56 rounded-[18px] p-1.5 space-y-0.5"
+                    >
+                      <div className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                        Choose file type
+                      </div>
+                      {UPLOAD_TYPE_OPTIONS.map((option) => (
+                        <button
+                          key={option.kind}
+                          type="button"
+                          role="menuitem"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSelectUploadType(option);
+                          }}
+                          className={cn(
+                            'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[12px] text-left hover:bg-[var(--glass-hover)] cursor-pointer transition-colors',
+                            option.kind === 'all' && 'mt-1 pt-2 border-t border-[var(--glass-divider)]'
+                          )}
+                        >
+                          {option.kind === 'jpeg' || option.kind === 'png' || option.kind === 'webp' ? (
+                            <ImageIcon className="w-3.5 h-3.5 text-[var(--text-secondary)] flex-shrink-0" />
+                          ) : option.kind === 'pdf' ? (
+                            <FileText className="w-3.5 h-3.5 text-[var(--text-secondary)] flex-shrink-0" />
+                          ) : option.kind === 'code' ? (
+                            <FileCode2 className="w-3.5 h-3.5 text-[var(--text-secondary)] flex-shrink-0" />
+                          ) : (
+                            <Paperclip className="w-3.5 h-3.5 text-[var(--text-secondary)] flex-shrink-0" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-medium text-[var(--text-primary)] leading-tight">
+                              {option.label}
+                            </p>
+                            <p className="text-[10px] text-[var(--text-muted)] truncate">
+                              {option.subtitle}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 

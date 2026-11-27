@@ -85,7 +85,95 @@ export interface Conversation {
   sharedAt?: number | null;
   projectId?: string | null;
   projectName?: string | null;
+  codebaseProjectId?: string | null;
+  codebaseProjectName?: string | null;
+  codebaseProjectMissing?: boolean;
+  contextType?: 'general' | 'codebase';
   lastMessageAt?: number;
+}
+
+export type CodebaseProjectStatus =
+  | 'queued'
+  | 'downloading'
+  | 'extracting'
+  | 'scanning'
+  | 'chunking'
+  | 'embedding'
+  | 'storing'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'pending'
+  | 'indexing'
+  | 'ready';
+
+export interface CodebaseProject {
+  id: string;
+  projectName: string;
+  sourceType: 'zip' | 'github';
+  repositoryUrl?: string | null;
+  branch?: string | null;
+  status: CodebaseProjectStatus;
+  currentJobId?: string | null;
+  currentStage?: string;
+  statusMessage: string;
+  languages: string[];
+  frameworks: string[];
+  dependencies: string[];
+  entryPoints: string[];
+  configFiles: string[];
+  projectSummary: string;
+  totalFiles: number;
+  processedFiles?: number;
+  skippedFiles?: number;
+  failedFiles?: number;
+  indexedFiles: number;
+  totalChunks: number;
+  totalEmbeddingOps?: number;
+  generatedEmbeddings?: number;
+  storedChunks?: number;
+  failedBatches?: number;
+  cancelRequested?: boolean;
+  embeddingProvider: string;
+  embeddingModel: string;
+  vectorSearchMode: 'atlas_vector' | 'cosine_local' | 'lexical_fallback' | 'pending';
+  indexingError?: string | null;
+  lastProgressAt?: string | null;
+  lastIndexedAt?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface CodebaseFileSummary {
+  id: string;
+  filePath: string;
+  directory: string;
+  language: string;
+  sizeBytes: number;
+  lineCount: number;
+  indexingStatus: 'pending' | 'indexed' | 'skipped' | 'failed';
+}
+
+export interface CodebaseFileTreeNode {
+  name: string;
+  path: string;
+  type: 'directory' | 'file';
+  children?: CodebaseFileTreeNode[];
+  language?: string;
+  sizeBytes?: number;
+  lineCount?: number;
+}
+
+export interface CodebaseFileDetail extends CodebaseFileSummary {
+  content: string;
+  imports: string[];
+  symbols: Array<{ kind: string; name: string; line: number }>;
+}
+
+export interface CodebaseCitation {
+  filePath: string;
+  startLine: number;
+  endLine: number;
 }
 
 export interface ChatApiRequestMessage {
@@ -97,6 +185,7 @@ export interface ChatApiRequestMessage {
 export interface ChatApiRequestBody {
   messages: ChatApiRequestMessage[];
   conversationId?: string;
+  codebaseProjectId?: string | null;
   systemInstruction?: string;
   provider?: AiProvider;
   model?: string;

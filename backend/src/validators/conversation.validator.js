@@ -6,6 +6,7 @@ export const createConversationSchema = z.object({
   model: z.string().trim().max(120).optional(),
   chatMode: z.enum(['ask', 'agent']).optional(),
   projectId: z.string().trim().min(1).max(64).nullable().optional(),
+  codebaseProjectId: z.string().trim().min(1).max(64).nullable().optional(),
 });
 
 export const updateConversationSchema = z.object({
@@ -13,6 +14,7 @@ export const updateConversationSchema = z.object({
   isArchived: z.boolean().optional(),
   isPinned: z.boolean().optional(),
   projectId: z.string().trim().min(1).max(64).nullable().optional(),
+  codebaseProjectId: z.string().trim().min(1).max(64).nullable().optional(),
   provider: z.enum(['gemini', 'groq', 'ollama']).optional(),
   model: z.string().trim().max(120).optional(),
   chatMode: z.enum(['ask', 'agent']).optional(),

@@ -56,8 +56,29 @@ export function serializeConversationSummary(doc, options = {}) {
       ? options.projectName
       : null;
 
+  const codebaseDoc =
+    doc.codebaseProjectId &&
+    typeof doc.codebaseProjectId === 'object' &&
+    doc.codebaseProjectId.projectName
+      ? doc.codebaseProjectId
+      : null;
+  const codebaseProjectId = codebaseDoc
+    ? String(codebaseDoc._id)
+    : doc.codebaseProjectId
+      ? String(doc.codebaseProjectId)
+      : null;
+  const codebaseProjectName = codebaseDoc
+    ? codebaseDoc.projectName
+    : typeof options.codebaseProjectName === 'string'
+      ? options.codebaseProjectName
+      : null;
+
   const isLocked = Boolean(doc.isLocked);
   const isUnlocked = isLocked ? Boolean(options.unlocked) : true;
+  const codebaseProjectMissing = Boolean(
+    options.codebaseProjectMissing ??
+      (options.codebaseProjectNameResolved && codebaseProjectId && !codebaseProjectName)
+  );
 
   return {
     id: String(doc._id),
@@ -76,9 +97,67 @@ export function serializeConversationSummary(doc, options = {}) {
     sharedAt: doc.sharedAt ? new Date(doc.sharedAt).getTime() : null,
     projectId,
     projectName,
+    codebaseProjectId,
+    codebaseProjectName,
+    codebaseProjectMissing,
+    contextType: doc.contextType || (codebaseProjectId ? 'codebase' : 'general'),
     lastMessageAt: new Date(doc.lastMessageAt || doc.updatedAt).getTime(),
     createdAt: new Date(doc.createdAt).getTime(),
     updatedAt: new Date(doc.updatedAt).getTime(),
+  };
+}
+
+export function serializeCodebaseProject(doc) {
+  return {
+    id: String(doc._id),
+    userId: String(doc.userId),
+    projectName: doc.projectName,
+    sourceType: doc.sourceType,
+    repositoryUrl: doc.repositoryUrl || null,
+    branch: doc.branch || null,
+    status: doc.status || 'queued',
+    currentJobId: doc.currentJobId || null,
+    currentStage: doc.currentStage || doc.status || 'queued',
+    statusMessage: doc.statusMessage || '',
+    languages: Array.isArray(doc.languages) ? doc.languages : [],
+    frameworks: Array.isArray(doc.frameworks) ? doc.frameworks : [],
+    dependencies: Array.isArray(doc.dependencies) ? doc.dependencies : [],
+    entryPoints: Array.isArray(doc.entryPoints) ? doc.entryPoints : [],
+    configFiles: Array.isArray(doc.configFiles) ? doc.configFiles : [],
+    projectSummary: doc.projectSummary || '',
+    totalFiles: Number(doc.totalFiles || 0),
+    processedFiles: Number(doc.processedFiles || 0),
+    skippedFiles: Number(doc.skippedFiles || 0),
+    failedFiles: Number(doc.failedFiles || 0),
+    indexedFiles: Number(doc.indexedFiles || 0),
+    totalChunks: Number(doc.totalChunks || 0),
+    totalEmbeddingOps: Number(doc.totalEmbeddingOps || 0),
+    generatedEmbeddings: Number(doc.generatedEmbeddings || 0),
+    storedChunks: Number(doc.storedChunks || 0),
+    failedBatches: Number(doc.failedBatches || 0),
+    cancelRequested: Boolean(doc.cancelRequested),
+    embeddingProvider: doc.embeddingProvider || 'ollama',
+    embeddingModel: doc.embeddingModel || 'nomic-embed-text',
+    vectorSearchMode: doc.vectorSearchMode || 'pending',
+    indexingError: doc.indexingError || null,
+    lastProgressAt: doc.lastProgressAt ? new Date(doc.lastProgressAt).toISOString() : null,
+    lastIndexedAt: doc.lastIndexedAt ? new Date(doc.lastIndexedAt).toISOString() : null,
+    createdAt: new Date(doc.createdAt).toISOString(),
+    updatedAt: new Date(doc.updatedAt).toISOString(),
+  };
+}
+
+export function serializeCodebaseFileSummary(doc) {
+  return {
+    id: String(doc._id),
+    filePath: doc.filePath,
+    directory: doc.directory || '',
+    language: doc.language,
+    sizeBytes: Number(doc.sizeBytes || 0),
+    lineCount: Number(doc.lineCount || 0),
+    indexingStatus: doc.indexingStatus || 'pending',
+    symbols: Array.isArray(doc.symbols) ? doc.symbols : [],
+    imports: Array.isArray(doc.imports) ? doc.imports : [],
   };
 }
 

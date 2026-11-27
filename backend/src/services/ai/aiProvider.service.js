@@ -116,8 +116,12 @@ export async function getAvailableModelsStatus() {
     };
   });
 
-  // Automatically expose any additional pulled local Ollama models (ignoring exact digest aliases)
+  // Automatically expose any additional pulled local Ollama chat models (ignoring digests & embedding-only models)
+  const EMBEDDING_ONLY_MODEL_RE =
+    /^(?:nomic-embed|mxbai-embed|all-minilm|snowflake-arctic-embed|bge-|jina-embeddings|paraphrase-multilingual)/i;
+
   for (const [tag, meta] of installedByName.entries()) {
+    if (EMBEDDING_ONLY_MODEL_RE.test(tag)) continue;
     const alreadyListed = results.some((r) => r.provider === 'ollama' && r.model === tag);
     if (alreadyListed) continue;
     if (meta?.digest && seenDigests.has(meta.digest)) continue;

@@ -68,6 +68,16 @@ const ConversationSchema = new mongoose.Schema(
       ref: 'Project',
       default: null,
     },
+    codebaseProjectId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'CodebaseProject',
+      default: null,
+    },
+    contextType: {
+      type: String,
+      enum: ['general', 'codebase'],
+      default: 'general',
+    },
     lastMessageAt: {
       type: Date,
       default: Date.now,
@@ -83,6 +93,7 @@ ConversationSchema.index({ userId: 1, isArchived: 1, updatedAt: -1 });
 ConversationSchema.index({ userId: 1, isArchived: 1, isPinned: -1, lastMessageAt: -1, updatedAt: -1 });
 ConversationSchema.index({ userId: 1, updatedAt: -1 });
 ConversationSchema.index({ userId: 1, projectId: 1 });
+ConversationSchema.index({ userId: 1, codebaseProjectId: 1, updatedAt: -1 });
 ConversationSchema.index(
   { shareToken: 1 },
   { unique: true, partialFilterExpression: { shareToken: { $type: 'string' } } }
